@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="app_name">iDroid host services</string>
+    <string name="share_label">Share via iOS</string>
+    <string name="share_unavailable">iOS sharing is not available right now</string>
+    <string name="share_too_large">Too large to share via iOS</string>
+    <string name="share_failed">Could not read what was shared</string>
+</resources>

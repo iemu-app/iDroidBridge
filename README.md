@@ -11,10 +11,12 @@ guest kernel、host runtime（UML on Darwin）和 Android 的建置流程目前�
 | `pin/` | 上游版本：`lineage.env` 記錄 manifest 的 repository 與 commit，`base-manifest.xml` 把每個 Repo 專案釘在確切的 commit。 |
 | `patches/` | 我們對上游專案的修改，一個專案一組 patch series（格式見 `patches/README.md`）。 |
 | `overlay/` | 我們自己的 device / product 樹的增補（init 腳本、SELinux policy、設定、RRO、系統服務）。 |
+| `protocol/` | guest 與 iOS app 之間的介面約定，例如主機服務通道（`host-services.md`）。 |
+| `tools/` | `apply.sh` 把 patch 與 overlay 套到 Repo workspace；`host-services-client.py` 在 Mac 上測試主機服務。 |
 
 ## 與 Kernarium 的關係
 
-目前的建置疊在 Kernarium 之上：建置機先套用 Kernarium 的 `android/lineage-24` patch series 與 overlay，再套用這裡的修改。日後若我們的修改涵蓋了 Kernarium 的部分，就把那些 series 搬過來，由這個倉庫完整擁有 Android 的產出。
+目前的建置疊在 Kernarium 之上：建置機先套用 Kernarium 的 `android/lineage-24` patch series 與 overlay，再執行 `tools/apply.sh` 套用這裡的修改（overlay 同步到 `vendor/idroid`，由 Kernarium 的 product 與 board 設定在存在時引入）。日後若我們的修改涵蓋了 Kernarium 的部分，就把那些 series 搬過來，由這個倉庫完整擁有 Android 的產出。
 
 升級上游版本時，先更新 `pin/`，再把每組 patch series 重新套到新的版本上。
 

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="app_name">iDroid 主機服務</string>
+    <string name="share_label">透過 iOS 分享</string>
+    <string name="share_unavailable">目前無法使用 iOS 分享</string>
+    <string name="share_too_large">檔案太大，無法透過 iOS 分享</string>
+    <string name="share_failed">無法讀取要分享的內容</string>
+</resources>

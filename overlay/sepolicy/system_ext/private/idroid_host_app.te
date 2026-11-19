@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# iDroid host services (org.idroid.host), a persistent platform application
+# that the host application reaches over vsock.
+type idroid_host_app, domain, coredomain;
+
+app_domain(idroid_host_app)
+
+allow idroid_host_app app_api_service:service_manager find;
+allow idroid_host_app system_api_service:service_manager find;
+
+# The application listens on vsock port 5557 and accepts only the host (CID
+# 2). The host's vsock device refuses every connection a guest process opens,
+# so listening is the only direction there is.
+typeattribute idroid_host_app unconstrained_vsock_violators;
+allow idroid_host_app self:vsock_socket { create bind listen accept read write getattr getopt setopt shutdown };
