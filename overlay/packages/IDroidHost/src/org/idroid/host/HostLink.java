@@ -23,6 +23,8 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
 import java.net.SocketException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -96,10 +98,11 @@ final class HostLink {
                 Os.listen(server, 1);
                 Log.i(TAG, "listening on vsock port " + PORT);
                 while (true) {
-                    VmSocketAddress peer = new VmSocketAddress(0, 0);
-                    FileDescriptor client = Os.accept(server, peer);
-                    if (peer.getSvmCid() != OsConstants.VMADDR_CID_HOST) {
-                        Log.w(TAG, "refused a connection from CID " + peer.getSvmCid());
+                    FileDescriptor client = Os.accept(server, (InetSocketAddress) null);
+                    SocketAddress peer = Os.getpeername(client);
+                    if (!(peer instanceof VmSocketAddress)
+                            || ((VmSocketAddress) peer).getSvmCid() != OsConstants.VMADDR_CID_HOST) {
+                        Log.w(TAG, "refused a connection from " + peer);
                         closeQuietly(client);
                         continue;
                     }
