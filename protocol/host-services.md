@@ -95,3 +95,23 @@ host → guest：
 | `ime.key` | `code`、`meta`、`seq` | Android 按鍵碼（方向鍵、Tab、Esc、Delete…），`meta` 是 Android 的 meta state。 |
 | `ime.height` | `px` | iOS 鍵盤蓋住 guest 畫面底部的高度（guest 像素），0 表示沒有螢幕鍵盤。 |
 | `ime.dismissed` | | 使用者自己收起了 iOS 鍵盤。 |
+
+### 開啟網址（`open`，版本 1）
+
+映像裡沒有瀏覽器。`org.idroid.host` 接下 Android 的 http(s) `ACTION_VIEW`（Custom Tabs 在沒有提供者時也會退回這條路），交給 host。
+
+guest → host：
+
+```json
+{"t": "open", "url": "https://…", "callback": "com.example.app"}
+```
+
+`callback` 只在網址是 OAuth 授權請求、`redirect_uri` 用的是某個 Android app 能接的自訂 scheme 時才有。host 有 `callback` 就用 `ASWebAuthenticationSession` 登入（和 Safari 共用 cookie），否則在 app 裡的 Safari（`SFSafariViewController`）開網址。
+
+host → guest：
+
+```json
+{"t": "open.result", "url": "com.example.app:/oauth2redirect?code=…"}
+```
+
+登入完成時 host 送回 redirect 網址，guest 用 `ACTION_VIEW` 交給接這個 scheme 的 Android app。使用者取消就什麼都不送。

@@ -8,4 +8,6 @@
     <string name="share_failed">Could not read what was shared</string>
     <string name="keyboard_label">Device keyboard</string>
     <string name="keyboard_subtype">Device keyboard</string>
+    <string name="browser_label">Safari</string>
+    <string name="open_unavailable">Links can’t be opened right now</string>
 </resources>

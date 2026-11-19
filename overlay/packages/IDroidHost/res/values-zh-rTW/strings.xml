@@ -8,4 +8,6 @@
     <string name="share_failed">無法讀取要分享的內容</string>
     <string name="keyboard_label">裝置鍵盤</string>
     <string name="keyboard_subtype">裝置鍵盤</string>
+    <string name="browser_label">Safari</string>
+    <string name="open_unavailable">目前無法開啟連結</string>
 </resources>
