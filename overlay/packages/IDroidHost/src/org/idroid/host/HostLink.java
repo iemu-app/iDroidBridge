@@ -37,7 +37,7 @@ final class HostLink {
     static final String TAG = "IDroidHost";
     static final int PORT = 5557;
     static final int VERSION = 1;
-    private static final String[] CAPABILITIES = {"clipboard", "config", "share", "ime", "open"};
+    private static final String[] CAPABILITIES = {"clipboard", "config", "share", "ime", "open", "media"};
 
     private static HostLink sInstance;
 
@@ -161,6 +161,9 @@ final class HostLink {
                     break;
                 case "config":
                     ConfigBridge.apply(mContext, frame.header);
+                    break;
+                case "media.scan":
+                    MediaBridge.scan(mContext, frame.header.optJSONArray("paths"));
                     break;
                 case "open.result":
                     BrowserActivity.deliver(mContext, frame.header.optString("url", ""));

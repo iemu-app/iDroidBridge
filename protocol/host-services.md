@@ -115,3 +115,15 @@ host → guest：
 ```
 
 登入完成時 host 送回 redirect 網址，guest 用 `ACTION_VIEW` 交給接這個 scheme 的 Android app。使用者取消就什麼都不送。
+
+### 共用儲存空間的變更（`media`，版本 1）
+
+/sdcard 放在 iOS「檔案」app 時，host 在「檔案」app（或其他 app 透過 file coordination）改了裡面的檔案後通知 guest，guest 請 MediaProvider 重新索引那些路徑。
+
+host → guest：
+
+```json
+{"t": "media.scan", "paths": ["DCIM/Camera/a.jpg", "Download"]}
+```
+
+路徑相對於 /sdcard（`/storage/emulated/0`）。被刪除的路徑也一樣列出，MediaProvider 會把它移出索引。guest 會等 darwinfs 的 revalidate 間隔過了再掃描，確保看得到變更。
