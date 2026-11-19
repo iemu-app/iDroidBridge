@@ -4,5 +4,6 @@
 # this file when the overlay is present at vendor/idroid.
 
 PRODUCT_PACKAGES += \
+    IDroidFrameworkOverlay \
     IDroidHost \
     privapp_allowlist_org.idroid.host.xml

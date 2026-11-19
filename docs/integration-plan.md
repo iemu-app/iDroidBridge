@@ -53,7 +53,7 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 | 深色模式、語系、字體大小跟隨 iOS | 🟡 | |
 | iOS 鍵盤作為 Android 輸入法 | 🟡 | 組字、自動修正、聽寫、Mac 輸入法；鍵盤高度回報給 Android |
 | 網址交給 Safari、OAuth 走 ASWebAuthenticationSession | 🟡 | 映像裡沒有瀏覽器 |
-| 分享：統一使用 iOS 分享面板 | 🔵 | 以 RRO 覆寫 `config_chooserActivity`；Android app 以自訂 `UIActivity` 列在面板裡；沒有 iOS 端時退回 Android 原本的選單 |
+| 分享：統一使用 iOS 分享面板 | 🟡 | 以 RRO 覆寫 `config_chooserActivity`；Android app 以自訂 `UIActivity` 列在面板裡；沒有 iOS 端時退回 Android 原本的選單 |
 | 從其他 iOS app 分享進 Android（Share Extension） | 🔵 | 外部面板只有一個「iDroid」項目，進去再選 Android app |
 | 照片：iOS 照片庫出現在 Android 原生照片選擇器 | 🔵 | `CloudMediaProvider`；縮圖用 PhotoKit 現取，只有被選中的才取原檔；RRO 設為預設雲端相簿。不做 DCIM 鏡像或照片檔案系統 |
 | 相機：拍照 intent 交給 iOS 相機 | 🔵 | `ACTION_IMAGE_CAPTURE`／`VIDEO_CAPTURE`，結果寫回 app 指定的 URI |

@@ -68,6 +68,26 @@ body 是 UTF-8 文字。
 
 `text`、`subject`、`files` 都可省略。body 是 `files` 依序串接的內容，每個檔案的長度是它的 `size`。host 把它們交給 iOS 的分享面板。總大小上限 64 MiB。
 
+### 系統分享選單（`sharesheet`，版本 1）
+
+`org.idroid.host` 的 `ChooserActivity` 是系統分享選單（RRO 覆寫 `config_chooserActivity`）。host 提供 `sharesheet` 時，它把要分享的內容和能接收的 Android activity 一起交給 host，host 在自己的分享面板裡把它們和裝置自己的目標並列。
+
+guest → host：
+
+```json
+{"t": "share.sheet", "session": 7, "title": "…", "text": "…", "subject": "…",
+ "files": [{"name": "a.jpg", "mime": "image/jpeg", "size": 12345}],
+ "targets": [{"id": 0, "label": "Messages", "icon": 2345}]}
+```
+
+body 先是 `files` 依序串接的內容，接著是每個 target 的圖示（PNG，長度是它的 `icon`）。檔案放不下時只送文字，Android 目標照樣可選。
+
+host → guest：`{"t": "share.pick", "session": 7, "target": 0}`（選了 Android 目標，guest 以原分享 app 的身分與授權開啟它）或 `{"t": "share.cancel", "session": 7}`（取消，或分享給了裝置自己的目標）。
+
+guest → host：`{"t": "share.dismiss", "session": 7}`，Android 端先結束了這次分享，host 收起面板。
+
+沒有 host，或 host 不提供 `sharesheet` 時，`ChooserActivity` 改以簡單的清單列出同樣的 Android 目標。
+
 ### 輸入法（`ime`，版本 1）
 
 guest 的 `HostKeyboard`（Android 輸入法服務）把 Android 的編輯框接到 iOS 的鍵盤。host 在 `hello` 宣告 `ime` 時，guest 會在第一次連線時把它設成預設輸入法，之後尊重使用者在 Android 裡的選擇。

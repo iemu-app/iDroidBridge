@@ -10,4 +10,5 @@
     <string name="keyboard_subtype">Device keyboard</string>
     <string name="browser_label">Safari</string>
     <string name="open_unavailable">Links can’t be opened right now</string>
+    <string name="chooser_title">Share</string>
 </resources>

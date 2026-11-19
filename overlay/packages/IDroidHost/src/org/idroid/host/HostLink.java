@@ -26,6 +26,9 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.net.SocketException;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -39,7 +42,7 @@ final class HostLink {
     static final String TAG = "IDroidHost";
     static final int PORT = 5557;
     static final int VERSION = 1;
-    private static final String[] CAPABILITIES = {"clipboard", "config", "share", "ime", "open", "media"};
+    private static final String[] CAPABILITIES = {"clipboard", "config", "share", "sharesheet", "ime", "open", "media"};
 
     private static HostLink sInstance;
 
@@ -48,6 +51,8 @@ final class HostLink {
     private final ExecutorService mSender = Executors.newSingleThreadExecutor();
     private final ClipboardBridge mClipboard;
     private volatile Connection mCurrent;
+    /** What the connected host said it offers, empty without one. */
+    private volatile Set<String> mHostCapabilities = Collections.emptySet();
 
     static synchronized HostLink get(Context context) {
         if (sInstance == null) {
@@ -70,6 +75,11 @@ final class HostLink {
 
     boolean connected() {
         return mCurrent != null;
+    }
+
+    /** Whether a connected host offers `capability`. */
+    boolean offers(String capability) {
+        return mCurrent != null && mHostCapabilities.contains(capability);
     }
 
     /** Queues a message for the host; false when no host is connected. */
@@ -142,7 +152,11 @@ final class HostLink {
     }
 
     private void drop(Connection connection) {
-        if (mCurrent == connection) mCurrent = null;
+        if (mCurrent == connection) {
+            mCurrent = null;
+            mHostCapabilities = Collections.emptySet();
+            mMain.post(ChooserActivity::hostLost);
+        }
         connection.close();
     }
 
@@ -154,9 +168,12 @@ final class HostLink {
                     for (String cap : CAPABILITIES) caps.put(cap);
                     send(Frame.header("hello").put("v", VERSION).put("caps", caps), null);
                     JSONArray hostCaps = frame.header.optJSONArray("caps");
+                    Set<String> offered = new HashSet<>();
                     for (int i = 0; hostCaps != null && i < hostCaps.length(); i++) {
-                        if ("ime".equals(hostCaps.optString(i))) HostKeyboard.selectOnce(mContext);
+                        offered.add(hostCaps.optString(i));
                     }
+                    mHostCapabilities = Collections.unmodifiableSet(offered);
+                    if (offered.contains("ime")) HostKeyboard.selectOnce(mContext);
                     break;
                 }
                 case "clipboard":
@@ -164,6 +181,10 @@ final class HostLink {
                     break;
                 case "config":
                     ConfigBridge.apply(mContext, frame.header);
+                    break;
+                case "share.pick":
+                case "share.cancel":
+                    ChooserActivity.deliver(frame);
                     break;
                 case "media.scan":
                     MediaBridge.scan(mContext, frame.header.optJSONArray("paths"));
