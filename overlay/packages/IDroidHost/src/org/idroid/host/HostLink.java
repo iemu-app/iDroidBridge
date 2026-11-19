@@ -27,6 +27,12 @@ import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.net.SocketException;
 import java.util.Collections;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -42,7 +48,7 @@ final class HostLink {
     static final String TAG = "IDroidHost";
     static final int PORT = 5557;
     static final int VERSION = 1;
-    private static final String[] CAPABILITIES = {"clipboard", "config", "share", "sharesheet", "ime", "open", "media"};
+    private static final String[] CAPABILITIES = {"clipboard", "config", "share", "sharesheet", "ime", "open", "media", "photos", "camera"};
 
     private static HostLink sInstance;
 
@@ -51,6 +57,10 @@ final class HostLink {
     private final ExecutorService mSender = Executors.newSingleThreadExecutor();
     private final ClipboardBridge mClipboard;
     private volatile Connection mCurrent;
+    private final AtomicInteger mNextRequest = new AtomicInteger(1);
+    /** Requests waiting for the host's reply, by number. */
+    private final ConcurrentHashMap<Integer, CompletableFuture<Frame>> mPending =
+            new ConcurrentHashMap<>();
     /** What the connected host said it offers, empty without one. */
     private volatile Set<String> mHostCapabilities = Collections.emptySet();
 
@@ -98,6 +108,36 @@ final class HostLink {
         return true;
     }
 
+    /**
+     * Sends a request and waits up to `timeoutMs` for the host's reply with
+     * the same "req". A reply with "error", no host, or no reply in time
+     * throws.
+     */
+    Frame request(JSONObject header, byte[] body, long timeoutMs) throws IOException {
+        int number = mNextRequest.getAndIncrement();
+        CompletableFuture<Frame> reply = new CompletableFuture<>();
+        mPending.put(number, reply);
+        try {
+            header.put("req", number);
+            if (!send(header, body)) throw new IOException("no host");
+            Frame answer = reply.get(timeoutMs, TimeUnit.MILLISECONDS);
+            String error = answer.header.optString("error", "");
+            if (!error.isEmpty()) throw new IOException(error);
+            return answer;
+        } catch (JSONException e) {
+            throw new IOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException(e);
+        } catch (ExecutionException e) {
+            throw new IOException(e.getCause());
+        } catch (TimeoutException e) {
+            throw new IOException("the host did not answer");
+        } finally {
+            mPending.remove(number);
+        }
+    }
+
     private void listen() {
         while (true) {
             FileDescriptor server = null;
@@ -142,6 +182,11 @@ final class HostLink {
         try {
             while (true) {
                 Frame frame = Frame.read(connection.in);
+                if ("photos.reply".equals(frame.type())) {
+                    CompletableFuture<Frame> waiting = mPending.get(frame.header.optInt("req", 0));
+                    if (waiting != null) waiting.complete(frame);
+                    continue;
+                }
                 mMain.post(() -> dispatch(frame));
             }
         } catch (IOException e) {
@@ -156,6 +201,8 @@ final class HostLink {
             mCurrent = null;
             mHostCapabilities = Collections.emptySet();
             mMain.post(ChooserActivity::hostLost);
+            IOException gone = new IOException("the host went away");
+            for (CompletableFuture<Frame> waiting : mPending.values()) waiting.completeExceptionally(gone);
         }
         connection.close();
     }
@@ -174,6 +221,7 @@ final class HostLink {
                     }
                     mHostCapabilities = Collections.unmodifiableSet(offered);
                     if (offered.contains("ime")) HostKeyboard.selectOnce(mContext);
+                    if (offered.contains("photos")) PhotosProvider.libraryChanged(mContext);
                     break;
                 }
                 case "clipboard":
@@ -185,6 +233,9 @@ final class HostLink {
                 case "share.pick":
                 case "share.cancel":
                     ChooserActivity.deliver(frame);
+                    break;
+                case "photos.changed":
+                    PhotosProvider.libraryChanged(mContext);
                     break;
                 case "media.scan":
                     MediaBridge.scan(mContext, frame.header.optJSONArray("paths"));

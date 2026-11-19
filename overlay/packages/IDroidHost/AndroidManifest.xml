@@ -10,6 +10,7 @@
     <uses-permission android:name="android.permission.READ_CLIPBOARD_IN_BACKGROUND" />
     <uses-permission android:name="android.permission.SUPPRESS_CLIPBOARD_ACCESS_NOTIFICATION" />
     <uses-permission android:name="android.permission.START_ACTIVITY_AS_CALLER" />
+    <uses-permission android:name="android.permission.WRITE_DEVICE_CONFIG" />
 
     <application
         android:name=".HostApplication"
@@ -54,6 +55,19 @@
         </activity>
 
         <activity
+            android:name=".CameraActivity"
+            android:label="@string/camera_label"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.media.action.IMAGE_CAPTURE" />
+                <action android:name="android.media.action.VIDEO_CAPTURE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".BrowserActivity"
             android:label="@string/browser_label"
             android:icon="@android:drawable/ic_menu_share"
@@ -69,6 +83,16 @@
                 <data android:scheme="https" />
             </intent-filter>
         </activity>
+
+        <provider
+            android:name=".PhotosProvider"
+            android:authorities="org.idroid.host.photos"
+            android:permission="com.android.providers.media.permission.MANAGE_CLOUD_MEDIA_PROVIDERS"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.content.action.CLOUD_MEDIA_PROVIDER" />
+            </intent-filter>
+        </provider>
 
         <service
             android:name=".HostKeyboard"

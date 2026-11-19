@@ -11,4 +11,7 @@
     <string name="browser_label">Safari</string>
     <string name="open_unavailable">目前無法開啟連結</string>
     <string name="chooser_title">分享</string>
+    <string name="photos_account">iOS 照片</string>
+    <string name="camera_label">相機</string>
+    <string name="camera_unavailable">目前無法使用相機</string>
 </resources>
