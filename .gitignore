@@ -1,0 +1,7 @@
+# Build outputs, local signing material and editor state never enter the repository.
+/out/
+*.pk8
+*.pem
+*.jks
+*.keystore
+.DS_Store
