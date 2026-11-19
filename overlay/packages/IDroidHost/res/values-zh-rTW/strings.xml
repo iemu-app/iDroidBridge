@@ -6,4 +6,6 @@
     <string name="share_unavailable">目前無法使用 iOS 分享</string>
     <string name="share_too_large">檔案太大，無法透過 iOS 分享</string>
     <string name="share_failed">無法讀取要分享的內容</string>
+    <string name="keyboard_label">裝置鍵盤</string>
+    <string name="keyboard_subtype">裝置鍵盤</string>
 </resources>

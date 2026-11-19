@@ -6,4 +6,6 @@
     <string name="share_unavailable">iOS sharing is not available right now</string>
     <string name="share_too_large">Too large to share via iOS</string>
     <string name="share_failed">Could not read what was shared</string>
+    <string name="keyboard_label">Device keyboard</string>
+    <string name="keyboard_subtype">Device keyboard</string>
 </resources>

@@ -37,7 +37,7 @@ final class HostLink {
     static final String TAG = "IDroidHost";
     static final int PORT = 5557;
     static final int VERSION = 1;
-    private static final String[] CAPABILITIES = {"clipboard", "config", "share"};
+    private static final String[] CAPABILITIES = {"clipboard", "config", "share", "ime"};
 
     private static HostLink sInstance;
 
@@ -146,11 +146,16 @@ final class HostLink {
     private void dispatch(Frame frame) {
         try {
             switch (frame.type()) {
-                case "hello":
+                case "hello": {
                     JSONArray caps = new JSONArray();
                     for (String cap : CAPABILITIES) caps.put(cap);
                     send(Frame.header("hello").put("v", VERSION).put("caps", caps), null);
+                    JSONArray hostCaps = frame.header.optJSONArray("caps");
+                    for (int i = 0; hostCaps != null && i < hostCaps.length(); i++) {
+                        if ("ime".equals(hostCaps.optString(i))) HostKeyboard.selectOnce(mContext);
+                    }
                     break;
+                }
                 case "clipboard":
                     mClipboard.applyFromHost(frame);
                     break;
@@ -158,6 +163,7 @@ final class HostLink {
                     ConfigBridge.apply(mContext, frame.header);
                     break;
                 default:
+                    if (frame.type().startsWith("ime.")) HostKeyboard.apply(frame);
                     break;
             }
         } catch (JSONException | RuntimeException e) {

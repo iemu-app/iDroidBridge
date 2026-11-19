@@ -4,5 +4,6 @@
     <privapp-permissions package="org.idroid.host">
         <permission name="android.permission.CHANGE_CONFIGURATION" />
         <permission name="android.permission.MODIFY_DAY_NIGHT_MODE" />
+        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
     </privapp-permissions>
 </permissions>

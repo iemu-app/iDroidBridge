@@ -67,3 +67,31 @@ body 是 UTF-8 文字。
 ```
 
 `text`、`subject`、`files` 都可省略。body 是 `files` 依序串接的內容，每個檔案的長度是它的 `size`。host 把它們交給 iOS 的分享面板。總大小上限 64 MiB。
+
+### 輸入法（`ime`，版本 1）
+
+guest 的 `HostKeyboard`（Android 輸入法服務）把 Android 的編輯框接到 iOS 的鍵盤。host 在 `hello` 宣告 `ime` 時，guest 會在第一次連線時把它設成預設輸入法，之後尊重使用者在 Android 裡的選擇。
+
+文字位置一律以 UTF-16 code unit 計算。`seq` 是 host 每次編輯遞增的序號；guest 回報時附上它最後套用的 `seq`，host 收到比自己最後送出的還舊的回報就忽略，因為那時還有編輯在路上。
+
+guest → host：
+
+| `t` | 欄位 | 意義 |
+|---|---|---|
+| `ime.start` | `inputType`、`imeOptions`、`action`、`actionLabel`、`hint`、`before`、`selected`、`after`、`seq` | 編輯框取得焦點，host 叫出鍵盤。`before`／`after` 是游標前後最多 1000 字。 |
+| `ime.selection` | `before`、`selected`、`after`、`composing`（`[start, end]`，相對於 `before` 的開頭，可省略）、`seq` | 選取範圍或內容變了。 |
+| `ime.cursor` | `x`、`y`、`w`、`h` | 插入點在 guest 畫面上的位置（像素）。 |
+| `ime.hide` | | 編輯結束，host 收起鍵盤。 |
+
+host → guest：
+
+| `t` | 欄位 | 意義 |
+|---|---|---|
+| `ime.commit` | `text`、`seq` | 輸入文字；`"\n"` 依編輯框設定執行動作（送出、下一個…）或換行。 |
+| `ime.compose` | `text`、`seq` | 設定組字中的文字（游標在組字結尾）；空字串清掉組字。 |
+| `ime.finish` | `seq` | 確定組字。 |
+| `ime.replace` | `before`、`after`、`text`、`seq` | 刪掉游標前 `before`、後 `after` 個字再輸入 `text`（自動修正）。 |
+| `ime.delete` | `seq` | 倒退鍵。 |
+| `ime.key` | `code`、`meta`、`seq` | Android 按鍵碼（方向鍵、Tab、Esc、Delete…），`meta` 是 Android 的 meta state。 |
+| `ime.height` | `px` | iOS 鍵盤蓋住 guest 畫面底部的高度（guest 像素），0 表示沒有螢幕鍵盤。 |
+| `ime.dismissed` | | 使用者自己收起了 iOS 鍵盤。 |
