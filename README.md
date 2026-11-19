@@ -11,6 +11,7 @@ guest kernel、host runtime（UML on Darwin）和 Android 的建置流程目前�
 | `pin/` | 上游版本：`lineage.env` 記錄 manifest 的 repository 與 commit，`base-manifest.xml` 把每個 Repo 專案釘在確切的 commit。 |
 | `patches/` | 我們對上游專案的修改，一個專案一組 patch series（格式見 `patches/README.md`）。 |
 | `overlay/` | 我們自己的 device / product 樹的增補（init 腳本、SELinux policy、設定、RRO、系統服務）。 |
+| `docs/` | 設計文件，例如 WebView 改走 WKWebView（`webview.md`）。 |
 | `protocol/` | guest 與 iOS app 之間的介面約定，例如主機服務通道（`host-services.md`）。 |
 | `tools/` | `apply.sh` 把 patch 與 overlay 套到 Repo workspace；`host-services-client.py` 在 Mac 上測試主機服務。 |
 
