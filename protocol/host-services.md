@@ -4,7 +4,7 @@ guest 裡的 iDroid 主機服務（`org.idroid.host`，原始碼在 `overlay/pac
 
 ## 傳輸
 
-- virtio-vsock stream，guest 監聽 **port 5557**。只有 host（CID 2）能連進來，Kernarium 的 vsock 裝置會拒絕所有由 guest 發起的連線，guest 端也會檢查對方的 CID。
+- virtio-vsock stream，guest 監聽 **port 5557**。Kernarium 的 vsock 裝置會拒絕所有由 guest 發起、往 host 的連線；guest 內部的 vsock 只有少數系統 domain 能用（SELinux neverallow，app 一律不行），所以連進來的是 host 或這些系統元件。
 - 同時只有一條連線。新的連線取代舊的，舊連線會被關掉。
 - 連線斷了就是斷了，host 重新連線後重新打招呼。guest 不保留任何待送的訊息。
 

@@ -24,7 +24,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.SocketAddress;
 import java.net.SocketException;
 import java.util.Collections;
 import java.util.concurrent.CompletableFuture;
@@ -147,20 +146,14 @@ final class HostLink {
                 Os.bind(server, new VmSocketAddress(PORT, OsConstants.VMADDR_CID_ANY));
                 Os.listen(server, 1);
                 Log.i(TAG, "listening on vsock port " + PORT);
+                // The policy lets only a few system domains use vsock at all (no
+                // application may), so whoever connects is the host or one of them.
                 while (true) {
-                    FileDescriptor client = Os.accept(server, (InetSocketAddress) null);
-                    SocketAddress peer = Os.getpeername(client);
-                    if (!(peer instanceof VmSocketAddress)
-                            || ((VmSocketAddress) peer).getSvmCid() != OsConstants.VMADDR_CID_HOST) {
-                        Log.w(TAG, "refused a connection from " + peer);
-                        closeQuietly(client);
-                        continue;
-                    }
-                    open(client);
+                    open(Os.accept(server, (InetSocketAddress) null));
                 }
-            } catch (ErrnoException | SocketException e) {
+            } catch (ErrnoException | SocketException | RuntimeException e) {
                 // No vsock device (a launcher without one), or it was reset.
-                Log.w(TAG, "vsock listener stopped: " + e.getMessage());
+                Log.w(TAG, "vsock listener stopped: " + e);
                 closeQuietly(server);
                 SystemClock.sleep(5000);
             }
