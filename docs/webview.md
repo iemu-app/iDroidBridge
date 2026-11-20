@@ -25,6 +25,13 @@ Andarium ─ 每個 Android WebView 對應一個 WKWebView
 
 ### Provider
 
+provider 的程式碼跑在每個 app 自己的程序裡，而 app 不能開 vsock（SELinux neverallow），所以 provider 不直接連 host：
+
+- 每個操作是對 IDroidHost 的 ContentProvider（`org.idroid.host.webview`）的同步 `call()`；IDroidHost 以主機服務通道（capability `webview`）轉給 Andarium，依呼叫者的 uid 區分各 app 的 WebView。
+- 每個 WebView 建立時在 Bundle 裡附一個 `Messenger`，host 的導覽事件、回呼請求由 IDroidHost 經它送回 app 的主執行緒。
+- WebViewFactory 以固定的類別名 `com.android.webview.chromium.WebViewChromiumFactoryProviderForT` 的 `create(WebViewDelegate)` 載入 provider，並要求套件的 `com.android.webview.WebViewLibrary` 中繼資料指向一個原生函式庫；provider 的 JNI 函式庫（為 SurfaceView 設 sideband）就擔任這個角色。
+
+
 - 一個平台簽章的系統套件，`config_webview_packages.xml`（framework overlay）只列它。
 - `WebViewProvider` 的呼叫轉成通道上的 RPC。同步的 getter（`getUrl`、`getTitle`、`canGoBack`、`getProgress`…）讀 guest 端的快取，由 host 推送的導覽事件更新，不等 host。
 - 回呼（`WebViewClient`、`WebChromeClient`）由 host 事件觸發，在 app 的 UI thread 執行。需要回傳值的（`shouldOverrideUrlLoading`、`onJsAlert` 的結果）由 host 端的 WKWebView delegate 等 guest 的回答（completion handler 本來就是非同步的）。
@@ -36,7 +43,7 @@ guest 用 `drm_hwcomposer` 透過 virtio-gpu 輸出單一 scanout，整個畫面
 
 1. provider 讓 WebView 帶一個 SurfaceView 子 view，對它的 Surface 設 sideband stream（`native_window_set_sideband_stream`，handle 裡是 WebView 的 id）。SurfaceFlinger 會把它當成一個 SIDEBAND layer，位置、裁切、z-order 都照 SurfaceView 的規則。
 2. `drm_hwcomposer` 把 SIDEBAND layer 標成 device composition，並要求 SurfaceFlinger 清除 client target 上那塊區域（`ClearClientTarget`），Android 自己合成的畫面就在那裡留下透明的洞。
-3. 每一幀的 SIDEBAND layer 清單（id、顯示位置、裁切、z-order、透明度）和那一幀的 scanout 一起送到 host，讓位置和畫面同步。這需要一條和 scanout 綁在一起的旁路，候選是 virtio-gpu 的額外 plane 或 scanout flush 附帶的資料。
+3. 每一幀的 SIDEBAND layer 清單（id、顯示位置、z-order、透明度）由 drm_hwcomposer 在該幀的 atomic commit 之前，經 virtio-gpu 的私有 context 類型（display layers，capset 24，開在 render node 上）以 SUBMIT_3D 送出；它和該幀的 RESOURCE_FLUSH 走同一條 control queue，host 依序處理，所以清單跟著那一幀生效（Kernarium route p0017 與 `darwin/device/gpu`）。
 4. host 端的 Metal layer 改成不透明度依 alpha，WKWebView 放在它底下，依清單擺放與裁切。
 
 觸控：GuestMetalView 的 hit-test 在「洞」的範圍內放行，讓觸控直接落到 WKWebView；洞上面如果有 Android 的 layer（z-order 較高），就照常交給 guest。
