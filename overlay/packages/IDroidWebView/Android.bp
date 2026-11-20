@@ -18,6 +18,9 @@ android_app {
     // library for its own ABI.
     compile_multilib: "both",
     jni_libs: ["libidroidwebview"],
+    // The library loads in every application's linker namespace, so it is the
+    // NDK build of it, which links only the NDK's public libraries.
+    jni_uses_sdk_apis: true,
     use_embedded_native_libs: true,
     optimize: {
         enabled: false,
