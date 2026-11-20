@@ -9,6 +9,13 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 - 儲存架構：唯讀的壓縮映像（EROFS）加上 darwinfs；overlayfs 只在需要時才用。不做磁碟加密，也不做首次開機解密。
 - guest 送到 iOS 端的任何訊息都視為不可信的資料；iOS 端只做使用者看得到、可以拒絕的事（開分享面板、開網址）。
 
+## 1.0 範圍
+
+- 發佈：App Store。前提是自有 kernel 取代 UML（UML 的 Linux kernel 是 GPLv2-only，沒有 App Store 例外，見 iDroid `docs/10-distribution.md`）。自有 kernel 排在 KernelSU 之後、1.0 之前；UML 版本當回歸測試的基準（ground truth）。
+- 使用者決定放進 1.0：WebView（W1～W4）、MediaCodec、通知、全螢幕影片的 iOS 子母畫面。
+- 已提議、待確認：microG、定位、網路狀態對齊 iOS、Share Extension、精簡預裝 app、圖片／影片／PDF 交給 iOS Quick Look（Glimpse 移除後沒有 app 能開圖片）、品牌（app 名稱與圖示）、release 記錄本倉庫版本（GPL 對應原始碼）。
+- 1.1：iphotofs。
+
 ## 架構
 
 | 元件 | 位置 | 內容 |
@@ -60,8 +67,23 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 | 照片：iphotofs（iOS 照片庫做成 Android 的媒體 volume） | ⚪ | 補上 MediaStore／`READ_MEDIA_IMAGES` 與 SAF 看不到 iOS 照片的缺口（自建相簿的 app：WhatsApp、IG、Telegram、LINE）。做法：主機端以 PhotoKit 產生虛擬目錄、開檔才匯出原檔；guest 端掛成 vold StubVolume（ARC 的做法）。難點：MediaProvider 掃描與縮圖會讀每個檔案，要改成向主機要中繼資料與縮圖；PhotoKit 不能讀原檔的一段；darwinfs 要加開檔時產生檔案的掛鉤（bridge ABI）。先做唯讀 spike，量一萬張的掃描成本 |
 | 相機：拍照 intent 交給 iOS 相機 | ✅ 協定（Mac 上以模擬 host 驗證）；Android 端先離開時以 `camera.dismiss` 收起相機／🟡 iOS | `ACTION_IMAGE_CAPTURE`／`VIDEO_CAPTURE`，結果寫回 app 指定的 URI |
 | 定位 | 🔵 | GNSS HAL 經 vsock，iOS 端 CLLocationManager，有需求才啟動 |
+| 影音編解碼（MediaCodec） | 🟡 視訊／🔵 音訊 | H.264、HEVC 已由 Kernarium 的 Codec2 V4L2 → virtio-video → VideoToolbox 處理；要補 AudioToolbox（AAC 等），並依授權拿掉 FDK AAC 與 H.264／HEVC 軟體編解碼器 |
+| 全螢幕影片的 iOS 子母畫面 | ⚪ | 見下方「子母畫面」 |
 | 通知、背景執行 | ⚪ | 本機通知交給 UNUserNotificationCenter；推播需要伺服器把 FCM 轉成 APNs；背景音訊與 Now Playing |
 | 文字轉語音、語音辨識、列印、生物辨識 | ⚪ | |
+
+### 子母畫面
+
+Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer、WebView 的 HTML5 video、VLC 這類自帶解碼器的都有），但有幾個共同的關卡：
+
+| 關卡 | 涵蓋 | 用途 |
+|---|---|---|
+| MediaSession | 正規的影音 app 幾乎都有（通知列的媒體控制、藍牙都靠它） | 知道誰在播、播放狀態與標題；播放、暫停、快轉 |
+| MediaCodec（Codec2） | 絕大多數播放器，含 WebView；自帶軟體解碼的例外 | 影片在 iOS 端用 VideoToolbox 解碼 |
+| SurfaceView 圖層 | 影片通常畫在獨立的 SurfaceView，SurfaceFlinger／drm_hwcomposer 看得到這一層 | 認出影片圖層並交給 iOS 原生顯示（與 WebView W1 的 sideband 挖洞同一套機制） |
+| Android PiP | 只有支援的 app（`enterPictureInPictureMode`、自動進入） | 系統級的小窗模式，WM Shell 知道比例與 RemoteActions |
+
+做法：iOS 的 PiP（`AVPictureInPictureController` 搭配 `AVSampleBufferDisplayLayer` 內容來源）顯示影片圖層的畫面，控制鈕對應到 MediaSession。關鍵限制：iOS 在背景不讓 app 送 Metal 指令，guest 合成的整個畫面在背景畫不出來，所以畫面要直接取自影片解碼的輸出（VideoToolbox 的 pixel buffer），而不是 guest 的合成結果；PiP 期間 app 靠音訊背景模式繼續執行，guest 才不會被暫停。依賴：MediaCodec 走 VideoToolbox、影片圖層的 sideband（W1）。
 
 ### WebView
 
@@ -104,8 +126,7 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 ## 近期順序
 
 1. 使用者以 r12 的 IPA 實機測試（清單 `test-checklist-r12.md`），依結果修正。
-2. iphotofs 唯讀 spike（見照片列）。
-3. Share Extension（從其他 iOS app 分享進 Android）。
-4. 定位（GNSS HAL 經 vsock）、網路狀態對齊 iOS。
-5. WebView W1。
-6. microG、darwinfs quota。
+2. 1.0 功能：Quick Look、WebView W1～W4（W1 的 sideband 也給子母畫面用）、MediaCodec 音訊、通知、子母畫面，以及確認後的提議項目。
+3. KernelSU。
+4. 自有 kernel（以 UML 版本做回歸基準）。
+5. 1.0 上架。之後 1.1：iphotofs。
