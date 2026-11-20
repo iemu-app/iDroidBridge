@@ -12,7 +12,7 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 ## 1.0 範圍
 
 - 發佈：App Store。前提是自有 kernel 取代 UML（UML 的 Linux kernel 是 GPLv2-only，沒有 App Store 例外，見 iDroid `docs/10-distribution.md`）。自有 kernel 排在 KernelSU 之後、1.0 之前；UML 版本當回歸測試的基準（ground truth）。
-- 使用者決定放進 1.0：WebView（W1～W4）、MediaCodec、通知、全螢幕影片的 iOS 子母畫面。
+- 使用者決定放進 1.0：WebView（W1～W4）、MediaCodec、ClearKey 播放、通知、全螢幕影片的 iOS 子母畫面。Widevine 不做（Google 專有、只授權給認證廠商；用別台裝置的憑證等於規避 DRM）。
 - 已提議、待確認：microG、定位、網路狀態對齊 iOS、Share Extension、精簡預裝 app、圖片／影片／PDF 交給 iOS Quick Look（Glimpse 移除後沒有 app 能開圖片）、品牌（app 名稱與圖示）、release 記錄本倉庫版本（GPL 對應原始碼）。
 - 1.1：iphotofs。
 
@@ -28,7 +28,7 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 
 ## 項目與狀態
 
-狀態：✅ 完成並驗證　🟡 程式完成、待驗證　🔵 已定案、未開始　⚪ 構想
+狀態：✅ 完成並驗證　🟡 程式完成、待驗證　❓ 不確定是否已可用　🔵 已定案、未開始　⚪ 構想
 
 ### 網路
 
@@ -68,6 +68,7 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 | 相機：拍照 intent 交給 iOS 相機 | ✅ 協定（Mac 上以模擬 host 驗證）；Android 端先離開時以 `camera.dismiss` 收起相機／🟡 iOS | `ACTION_IMAGE_CAPTURE`／`VIDEO_CAPTURE`，結果寫回 app 指定的 URI |
 | 定位 | 🔵 | GNSS HAL 經 vsock，iOS 端 CLLocationManager，有需求才啟動 |
 | 影音編解碼（MediaCodec） | 🟡 視訊／🔵 音訊 | H.264、HEVC 已由 Kernarium 的 Codec2 V4L2 → virtio-video → VideoToolbox 處理；要補 AudioToolbox（AAC 等），並依授權拿掉 FDK AAC 與 H.264／HEVC 軟體編解碼器 |
+| ClearKey 播放（MediaDrm → MediaCrypto → MediaCodec） | ❓ | 1.0 必須能播。映像有 ClearKey DRM HAL；Kernarium 修過 HAL 讀不到 app 的 memfd 加密緩衝區（每次解密都失敗）的問題，但修正後沒有端到端播放的紀錄。待以 CENC 加密的測試影片在 Mac 與 iOS 上驗證 |
 | 全螢幕影片的 iOS 子母畫面 | ⚪ | 見下方「子母畫面」 |
 | 通知、背景執行 | ⚪ | 本機通知交給 UNUserNotificationCenter；推播需要伺服器把 FCM 轉成 APNs；背景音訊與 Now Playing |
 | 文字轉語音、語音辨識、列印、生物辨識 | ⚪ | |
