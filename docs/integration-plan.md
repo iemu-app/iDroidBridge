@@ -76,7 +76,7 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 | iOS 鍵盤作為 Android 輸入法 | 🟡 | 組字、自動修正、聽寫、Mac 輸入法；鍵盤高度回報給 Android |
 | 網址交給 Safari、OAuth 走 ASWebAuthenticationSession | 🟡 | 映像裡沒有瀏覽器 |
 | 分享：統一使用 iOS 分享面板 | ✅ 協定（Mac 上以模擬 host 驗證）；Andarium 在 Mac 上收到面板請求、Android 端返回時收起；畫面待人工確認／🟡 iOS | 以 RRO 覆寫 `config_chooserActivity`；Android app 以自訂 `UIActivity` 列在面板裡；沒有 iOS 端時退回 Android 原本的選單 |
-| 從其他 iOS app 分享進 Android（Share Extension） | 🟡 | Share Extension 把檔案與文字放進 App Group，Andarium 交給選定的 Android activity；分享目標清單要能看到使用者裝的 app（r19 修正套件可見性），待 Simulator 重驗 |
+| 從其他 iOS app 分享進 Android（Share Extension） | ✅ Simulator／🟡 iOS | Share Extension 把檔案與文字放進 App Group，Andarium 交給選定的 Android activity；Simulator 上從「照片」分享到使用者裝的 app，檔案完整送達。分享目標依各 activity 的 MIME 類型過濾（r20） |
 | 圖片、影片、音訊、PDF、Office 文件交給 iOS Quick Look | ✅ Mac／Simulator | 見下方「Quick Look」；標註寫回待實機 |
 | 照片：iOS 照片庫出現在 Android 原生照片選擇器 | ✅ 協定（Mac 上以模擬 host 驗證）／🟡 iOS | `CloudMediaProvider`；縮圖用 PhotoKit 現取，選中時才取原檔；RRO 設為預設雲端相簿。每筆要有檔案大小（選擇器拒收大小為 0 的項目）：取 PhotoKit 資源記錄的大小（`fileSize`，非公開鍵，上架審核有風險），取不到時用像素或長度估計 |
 | 照片：Android 存的照片一律進 iOS 相簿 | ✅ Simulator | Andarium 每 5 秒看 /sdcard 的 DCIM、Pictures、Movies，放了 15 秒沒變的照片與影片以「只新增」權限存進 iOS 照片圖庫，成功後從 /sdcard 刪除並通知 MediaProvider；跳過暫存、隱藏檔與 `.nomedia` 資料夾。移除 LineageOS 的相簿 app（Glimpse） |
@@ -145,7 +145,7 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 | release `idroid-r9`～`r11`（Simulator 測試找到的問題） | ✅ | fs6 kernel：host socket 的 accept 被訊號中斷時不再釋放 listener（切到背景再回來會當機）；照片選擇器的允許清單由 IDroidHost 守住（LineageOS 的 SimpleDeviceConfig 開機時寫入 Google 相簿）；照片 ID 改用 URL-safe Base64（PhotoKit 的 ID 有斜線，MediaProvider 拿去組路徑） |
 | release `idroid-r12`（剪貼簿貼上時才讀、照片進 iOS 相簿、移除 Glimpse） | ✅ | Mac 與 Simulator 全部通過 |
 | iOS runtime framework 重新打包為 ABI 30 | ✅ | runtime API 32（`android_host_data_path`） |
-| Andarium 接受新 release、iOS 實機測試 | 🟡 | 已接受 `idroid-r12`；Simulator 上以 Andarium 為主機跑過檔案、照片匯出、背景切換、外觀、剪貼簿、照片選擇器、相機、分享、安裝 APK、恢復原廠、Erase 與 r8→r12 升級（Simulator 的 hwui 改用 GL，因為它沒有 Vulkan）；AppStore 組態 IPA 交給使用者側載，清單只列實機項目（`test-checklist-r12.md`） |
+| Andarium 接受新 release、iOS 實機測試 | 🟡 | 已接受 `idroid-r19`；Mac 上 57 項檢查、Simulator 上以 Andarium 為主機跑過檔案、照片匯出、背景切換、外觀、剪貼簿、照片選擇器、相機、分享、Quick Look、定位、AAC、分享進 Android、原生區塊與 r18→r19 升級（Simulator 的 hwui 改用 GL，因為它沒有 Vulkan）；AppStore 組態 IPA 交給使用者側載，清單只列實機項目，定位、通知、震動、AAC、ClearKey 由測試 app 在畫面上判定（`test-checklist-r19.md`） |
 | microG | 🔵 1.0 | 原始目標之一；簽章偽裝的 patch 已在 Kernarium route p0007 |
 | release 出處記錄本倉庫的版本 | ✅ | `/product/etc/idroid/revision.txt` 記錄本倉庫的 commit（GPL 對應原始碼：Kernarium fork、本倉庫、LineageOS 版本釘選、kernel） |
 | 精簡預裝 app | ✅ | 桌面只剩「檔案」與「設定」；Kernarium 的建置檢查與 target-files 驗證器拒絕移除的套件再出現 |
