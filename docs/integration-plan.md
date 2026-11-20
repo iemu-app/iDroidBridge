@@ -39,9 +39,9 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 | 項目 | 狀態 | 說明 |
 |---|---|---|
 | darwinfs：深路徑、`escape_names`、`revalidate` | ✅ | `/data` 用跳脫、不重新驗證；`/sdcard` 不跳脫、重新驗證 |
-| `/sdcard` 放在 iOS「檔案」app（Documents） | 🟡 | 新建 guest 且卷宗區分大小寫時啟用；Mac 退回資料磁碟 |
+| `/sdcard` 放在 iOS「檔案」app（Documents） | 🟡 | 由 vold 在準備使用者儲存空間時掛在 `/data/media/0`（只有 vold 能建這個目錄，Kernarium route p0029），「檔案」app 直接看到 /sdcard 的內容；MediaProvider 的 FUSE 對 darwinfs 卷宗不做快取（route p0019），host 改寫的檔案 Android 立刻看到。新建 guest 且卷宗區分大小寫時啟用；Mac 退回資料磁碟 |
 | 「檔案」app 的變更觸發 Android 重新索引 | 🟡 | `SharedStorageWatcher` → `media.scan` |
-| `/data`、`/metadata` 改走 darwinfs | 🔵 | 拿掉 data.img；更新前用 APFS clonefile 做快照；Android 端改 fstab／init、拿掉 ext4 專屬選項 |
+| `/data` 改走 darwinfs | 🟡 | 實驗中：`fstab.uml_hostdata`（`data` 共享目錄、`escape_names`），由啟動器以 `androidboot.fstab_suffix` 選用（`boot_android.py --host-data`）；`/metadata` 與 `misc` 暫留在資料磁碟。正式版還要：兩個啟動器的選項、實例模型（目錄快照用 clonefile）、恢復原廠設定、host 端檔案描述元用量 |
 | darwinfs quota | 🔵 | host 端記帳表（共享目錄根目錄的 xattr）、kernel `quotactl`、installd 改用 `quotactl_fd`；排在 `/data` 之後 |
 | Mac 不分大小寫卷宗上的 `/data` | ⚪ | 檔名跳脫或維持磁碟映像 |
 
@@ -53,10 +53,10 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 | 深色模式、語系、字體大小跟隨 iOS | 🟡 | |
 | iOS 鍵盤作為 Android 輸入法 | 🟡 | 組字、自動修正、聽寫、Mac 輸入法；鍵盤高度回報給 Android |
 | 網址交給 Safari、OAuth 走 ASWebAuthenticationSession | 🟡 | 映像裡沒有瀏覽器 |
-| 分享：統一使用 iOS 分享面板 | 🟡 | 以 RRO 覆寫 `config_chooserActivity`；Android app 以自訂 `UIActivity` 列在面板裡；沒有 iOS 端時退回 Android 原本的選單 |
+| 分享：統一使用 iOS 分享面板 | ✅ 協定（Mac 上以模擬 host 驗證）／🟡 iOS | 以 RRO 覆寫 `config_chooserActivity`；Android app 以自訂 `UIActivity` 列在面板裡；沒有 iOS 端時退回 Android 原本的選單 |
 | 從其他 iOS app 分享進 Android（Share Extension） | 🔵 | 外部面板只有一個「iDroid」項目，進去再選 Android app |
-| 照片：iOS 照片庫出現在 Android 原生照片選擇器 | 🟡 | `CloudMediaProvider`；縮圖用 PhotoKit 現取，只有被選中的才取原檔；RRO 設為預設雲端相簿。不做 DCIM 鏡像或照片檔案系統 |
-| 相機：拍照 intent 交給 iOS 相機 | 🟡 | `ACTION_IMAGE_CAPTURE`／`VIDEO_CAPTURE`，結果寫回 app 指定的 URI |
+| 照片：iOS 照片庫出現在 Android 原生照片選擇器 | ✅ 協定（Mac 上以模擬 host 驗證）／🟡 iOS | `CloudMediaProvider`；縮圖用 PhotoKit 現取，選中時才取原檔；RRO 設為預設雲端相簿。每筆要有檔案大小（選擇器拒收大小為 0 的項目）：取 PhotoKit 資源記錄的大小（`fileSize`，非公開鍵，上架審核有風險），取不到時用像素或長度估計。不做 DCIM 鏡像或照片檔案系統 |
+| 相機：拍照 intent 交給 iOS 相機 | ✅ 協定（Mac 上以模擬 host 驗證）／🟡 iOS | `ACTION_IMAGE_CAPTURE`／`VIDEO_CAPTURE`，結果寫回 app 指定的 URI |
 | 定位 | 🔵 | GNSS HAL 經 vsock，iOS 端 CLLocationManager，有需求才啟動 |
 | 通知、背景執行 | ⚪ | 本機通知交給 UNUserNotificationCenter；推播需要伺服器把 FCM 轉成 APNs；背景音訊與 Now Playing |
 | 文字轉語音、語音辨識、列印、生物辨識 | ⚪ | |
@@ -77,7 +77,7 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 | 項目 | 狀態 | 說明 |
 |---|---|---|
 | 量測：Settings 捲動的 guest 程式碼分佈 | ✅ | RenderThread 每幀約 5.8 ms：Skia 63%、Mesa GL 16%、libc 8%；Java 很少，全面改 `speed` 編譯不是重點 |
-| hwui 改用 Vulkan（skiavk） | 🔵 | 每幀 CPU 少 19%，p95 16 → 10 ms，冷啟動不變慢；先確認各 app 畫面正確與 GPU 記憶體，再改 kernel 參數 |
+| hwui 改用 Vulkan（skiavk） | ✅ Mac／🟡 iOS | 每幀 CPU 少 19%，p95 16 → 10 ms，冷啟動不變慢；各 app、通知欄、照片選擇器、WebView 畫面與 GL 相同；每個繪圖程序 Skia GPU 暫存多約 10 MB（Venus 配在 host），host 用量多約 50 MB、guest 少約 22 MB。自 r3 起為預設 |
 | 記憶體配置器（scudo 與 jemalloc） | ⚪ | 占 RenderThread 約 4% |
 | host 層級 AoT：libhwui、libc、Mesa 預先翻譯並打包進 app | ⚪ | 上限約 1.5 倍 |
 | dex2oat 移到 iOS 端 | ⚪ | 加快大型 app 安裝 |
@@ -88,7 +88,9 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 | 項目 | 狀態 | 說明 |
 |---|---|---|
 | fork 簽章金鑰、release `20261120-idroid-r1` | ✅ | 金鑰只在建置機 |
-| 第二次建置（主機服務、`/sdcard` 修正） | 🟡 | 建置中 |
+| release `idroid-r2`（主機服務、`/sdcard` 走 darwinfs） | ✅ | 驗證時發現 FUSE 快取與 vsock 監聽崩潰，於 r3 修正 |
+| release `idroid-r3`（分享面板、照片、相機、skiavk、上述修正） | ✅ | 主機服務全部通過；`/data/media/0` 由 init 掛載失敗（neverallow），改由 vold 掛載 |
+| release `idroid-r4`（vold 掛載、照片大小、`/data` 實驗用 fstab） | 🟡 | 建置中 |
 | iOS runtime framework 重新打包為 ABI 30 | 🔵 | |
 | Andarium 接受新 release、iOS 實機測試 | 🔵 | 需要實機與簽章 |
 | microG | 🔵 | 原始目標之一 |
@@ -97,11 +99,9 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 
 ## 近期順序
 
-1. 第二次建置完成後：驗證 `/sdcard` 走 darwinfs、各項主機服務，commit Kernarium 端的掛鉤，發布 `idroid-r2`。
-2. 分享改為統一的 iOS 分享面板。
-3. `CloudMediaProvider`。
-4. 相機 intent。
-5. hwui 改用 skiavk（畫面驗證後）。
-6. `/data`、`/metadata` 改走 darwinfs，再加 quota。
-7. iOS runtime 重新打包、Andarium 實機測試。
-8. WebView W1。
+1. r4：在 Mac 驗證共用儲存空間（vold 掛載）與 `/data` 實驗，commit 並發布。
+2. Andarium 接受 r4，以 Designed for iPad 在 Mac 上跑 iOS 端（分享面板、PhotoKit、相機）。
+3. `/data` 走 darwinfs 的實驗（第四次建置）：開機、安裝 app、資料庫負載、重開機後資料仍在、host 端檔案描述元用量。
+4. 實驗成立後：正式的啟動器選項與實例模型，再加 quota。
+5. iOS 實機測試（需要實機與簽章）。
+6. WebView W1。
