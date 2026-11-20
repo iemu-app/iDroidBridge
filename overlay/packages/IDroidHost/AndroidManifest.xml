@@ -12,6 +12,12 @@
     <uses-permission android:name="android.permission.START_ACTIVITY_AS_CALLER" />
     <uses-permission android:name="android.permission.READ_DEVICE_CONFIG" />
     <uses-permission android:name="android.permission.WRITE_DEVICE_CONFIG" />
+    <uses-permission android:name="android.permission.INSTALL_LOCATION_PROVIDER" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.NETWORK_SETTINGS" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.START_ACTIVITIES_FROM_BACKGROUND" />
 
     <application
         android:name=".HostApplication"
@@ -113,6 +119,33 @@
                 <data android:mimeType="model/vnd.usdz+zip" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".NotificationBridge"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".GnssLocationService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.location.provider.action.GNSS_PROVIDER" />
+            </intent-filter>
+            <meta-data android:name="serviceVersion" android:value="1" />
+        </service>
+
+        <service
+            android:name=".NetworkLocationService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.android.location.service.v3.NetworkLocationProvider" />
+            </intent-filter>
+            <meta-data android:name="serviceVersion" android:value="1" />
+        </service>
 
         <provider
             android:name=".ClipboardProvider"

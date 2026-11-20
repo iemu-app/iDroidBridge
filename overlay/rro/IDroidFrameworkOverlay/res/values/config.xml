@@ -2,4 +2,13 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <resources>
     <string name="config_chooserActivity" translatable="false">org.idroid.host/.ChooserActivity</string>
+    <!-- The device's location serves Android's "gps" and "network" providers, through
+         org.idroid.host, without a GNSS HAL. -->
+    <!-- Android's notifications go to the device through org.idroid.host. -->
+    <string name="config_defaultListenerAccessPackages" translatable="false">org.idroid.host</string>
+    <bool name="config_useGnssHardwareProvider">false</bool>
+    <bool name="config_enableGnssLocationOverlay">false</bool>
+    <string name="config_gnssLocationProviderPackageName" translatable="false">org.idroid.host</string>
+    <bool name="config_enableNetworkLocationOverlay">false</bool>
+    <string name="config_networkLocationProviderPackageName" translatable="false">org.idroid.host</string>
 </resources>

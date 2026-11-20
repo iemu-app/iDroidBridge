@@ -191,6 +191,36 @@ host → guest：`{"t": "photos.changed"}`，照片庫有變動，guest 請 Medi
 
 host 只開共用儲存空間之內的 `path`（不跟隨符號連結、不接受 `..`）。
 
+### 定位（`location`，版本 1）
+
+`org.idroid.host` 是 Android 的 "gps" 與 "network" 定位提供者（沒有 GNSS HAL，Kernarium 的 frameworks/base patch 讓 overlay 單獨提供 "gps"）。
+
+| `t` | 方向 | 欄位 | 意義 |
+|---|---|---|---|
+| `location.request` | guest → host | `gps`、`network` | 兩個提供者各自想要的定位間隔（毫秒），0 表示不要；兩個都是 0 時 host 停止定位。連線（hello）後重送 |
+| `location.fix` | host → guest | `lat`、`lon`、`acc`、`time`（毫秒），以及可省略的 `alt`、`vacc`、`speed`、`sacc`、`course`、`cacc` | 一筆裝置定位，交給有需求的提供者 |
+
+host 第一次需要定位時（而且在前景）才向使用者要「使用 App 期間」的定位權限；被拒絕時不送 `location.fix`。
+
+### 通知（`notifications`，版本 1）
+
+`org.idroid.host` 的 `NotificationBridge` 是 Android 的通知監聽器（framework 開機時授權）。常駐、前景服務的通知與群組摘要不送。
+
+| `t` | 方向 | 欄位 | 意義 |
+|---|---|---|---|
+| `notification.post` | guest → host | `key`、`package`、`app`、`title`、`text`、`when`；body 是 app 圖示的 PNG（可省略） | 一則通知，host 以同一個 `key` 發成裝置的通知；同 `key` 再送就是更新。host 連上時 guest 重送所有通知 |
+| `notification.remove` | guest → host | `key` | Android 移除了這則通知 |
+| `notification.open` | host → guest | `key` | 使用者在裝置上點開：guest 送出它的 content intent |
+| `notification.dismiss` | host → guest | `key` | 使用者在裝置上清除：guest 也清除 |
+
+### 網路狀態（`network.state`，host → guest）
+
+```json
+{"t": "network.state", "metered": true}
+```
+
+連線時與裝置網路改變時送出。`metered` 為 true（行動網路、昂貴或「低數據模式」的路徑）時，guest 把它的 Wi-Fi 網路標成按流量計費。
+
 ### 相機（`camera`，版本 1）
 
 映像沒有相機。`org.idroid.host` 的 `CameraActivity` 接下 `MediaStore.ACTION_IMAGE_CAPTURE` 與 `ACTION_VIDEO_CAPTURE`，交給 host 的相機拍攝。

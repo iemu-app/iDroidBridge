@@ -249,6 +249,7 @@ final class HostLink {
             mCurrent = null;
             mHostCapabilities = Collections.emptySet();
             mMain.post(ChooserActivity::hostLost);
+            LocationBridge.get().hostLost();
             IOException gone = new IOException("the host went away");
             for (CompletableFuture<Frame> waiting : mPending.values()) waiting.completeExceptionally(gone);
         }
@@ -268,6 +269,9 @@ final class HostLink {
                         offered.add(hostCaps.optString(i));
                     }
                     mHostCapabilities = Collections.unmodifiableSet(offered);
+                    // A new host knows nothing of the location the providers want.
+                    if (offered.contains("location")) LocationBridge.get().requestChanged();
+                    if (offered.contains("notifications")) NotificationBridge.hostConnected();
                     // The host connects early in the boot, before the user's storage
                     // (preferences, MediaProvider) is there.
                     whenUnlocked(() -> {
@@ -283,6 +287,18 @@ final class HostLink {
                     break;
                 case "clipboard.offer":
                     mClipboard.offerFromHost(frame);
+                    break;
+                case "notification.open":
+                    NotificationBridge.open(frame.header.optString("key"));
+                    break;
+                case "notification.dismiss":
+                    NotificationBridge.dismiss(frame.header.optString("key"));
+                    break;
+                case "location.fix":
+                    LocationBridge.get().applyFix(frame.header);
+                    break;
+                case "network.state":
+                    NetworkBridge.apply(mContext, frame.header);
                     break;
                 case "config":
                     ConfigBridge.apply(mContext, frame.header);

@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: Apache-2.0
+package org.idroid.host;
+
+import android.app.ActivityOptions;
+import android.app.Notification;
+import android.app.PendingIntent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
+import android.os.Bundle;
+import android.service.notification.NotificationListenerService;
+import android.service.notification.StatusBarNotification;
+import android.util.Log;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+
+/**
+ * Android's notifications as the device's: each one an application posts
+ * goes to the host (`notification.post`) and leaves it when Android removes
+ * it; the person opening one on the device opens it here, and clearing it
+ * there clears it here. Ongoing and foreground-service notifications and
+ * group summaries stay Android's own. The framework grants this listener
+ * access at boot (config_defaultListenerAccessPackages).
+ */
+public final class NotificationBridge extends NotificationListenerService {
+    private static final int ICON_PIXELS = 96;
+    private static volatile NotificationBridge sConnected;
+
+    @Override
+    public void onListenerConnected() {
+        sConnected = this;
+        repost();
+    }
+
+    @Override
+    public void onListenerDisconnected() {
+        sConnected = null;
+    }
+
+    /** The host connected: it hears every notification Android shows. */
+    static void hostConnected() {
+        NotificationBridge bridge = sConnected;
+        if (bridge != null) bridge.repost();
+    }
+
+    private void repost() {
+        try {
+            StatusBarNotification[] active = getActiveNotifications();
+            if (active != null) for (StatusBarNotification sbn : active) onNotificationPosted(sbn);
+        } catch (RuntimeException e) {
+            Log.w(HostLink.TAG, "notifications: " + e);
+        }
+    }
+
+    @Override
+    public void onNotificationPosted(StatusBarNotification sbn) {
+        Notification notification = sbn.getNotification();
+        if (getPackageName().equals(sbn.getPackageName()) || sbn.isOngoing()
+                || (notification.flags & Notification.FLAG_GROUP_SUMMARY) != 0
+                || (notification.flags & Notification.FLAG_FOREGROUND_SERVICE) != 0) {
+            return;
+        }
+        Bundle extras = notification.extras;
+        CharSequence title = extras.getCharSequence(Notification.EXTRA_TITLE);
+        CharSequence text = extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
+        if (text == null) text = extras.getCharSequence(Notification.EXTRA_TEXT);
+        if (title == null && text == null) return;
+        try {
+            JSONObject header = Frame.header("notification.post").put("key", sbn.getKey())
+                    .put("package", sbn.getPackageName()).put("app", label(sbn.getPackageName()))
+                    .put("title", title == null ? "" : title.toString())
+                    .put("text", text == null ? "" : text.toString())
+                    .put("when", notification.when);
+            HostLink.get(this).send(header, icon(sbn.getPackageName()));
+        } catch (JSONException e) {
+            Log.w(HostLink.TAG, "notification.post: " + e);
+        }
+    }
+
+    @Override
+    public void onNotificationRemoved(StatusBarNotification sbn) {
+        try {
+            HostLink.get(this).send(Frame.header("notification.remove").put("key", sbn.getKey()), null);
+        } catch (JSONException e) {
+            Log.w(HostLink.TAG, "notification.remove: " + e);
+        }
+    }
+
+    /** The person opened a notification on the device: what tapping it here does. */
+    static void open(String key) {
+        NotificationBridge bridge = sConnected;
+        if (bridge == null) return;
+        try {
+            StatusBarNotification[] found = bridge.getActiveNotifications(new String[] {key});
+            if (found == null || found.length == 0) return;
+            Notification notification = found[0].getNotification();
+            PendingIntent intent = notification.contentIntent;
+            if (intent != null) {
+                ActivityOptions options = ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+                intent.send(bridge, 0, null, null, null, null, options.toBundle());
+            }
+            if ((notification.flags & Notification.FLAG_AUTO_CANCEL) != 0) bridge.cancelNotification(key);
+        } catch (PendingIntent.CanceledException | RuntimeException e) {
+            Log.w(HostLink.TAG, "notification.open: " + e);
+        }
+    }
+
+    /** The person cleared a notification on the device. */
+    static void dismiss(String key) {
+        NotificationBridge bridge = sConnected;
+        if (bridge == null) return;
+        try {
+            bridge.cancelNotification(key);
+        } catch (RuntimeException e) {
+            Log.w(HostLink.TAG, "notification.dismiss: " + e);
+        }
+    }
+
+    private String label(String packageName) {
+        PackageManager manager = getPackageManager();
+        try {
+            ApplicationInfo info = manager.getApplicationInfo(packageName, 0);
+            return manager.getApplicationLabel(info).toString();
+        } catch (PackageManager.NameNotFoundException e) {
+            return packageName;
+        }
+    }
+
+    /** The application's icon as a PNG, for the device's notification. */
+    private byte[] icon(String packageName) {
+        try {
+            Drawable drawable = getPackageManager().getApplicationIcon(packageName);
+            Bitmap bitmap = Bitmap.createBitmap(ICON_PIXELS, ICON_PIXELS, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            drawable.setBounds(0, 0, ICON_PIXELS, ICON_PIXELS);
+            drawable.draw(canvas);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+            return out.toByteArray();
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            return null;
+        }
+    }
+}
