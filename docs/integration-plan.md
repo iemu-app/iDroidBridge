@@ -85,7 +85,7 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 | 定位 | ✅ Mac／Simulator | IDroidHost 擔任 GPS 與 network 兩個 provider，Andarium 以 CLLocationManager 回報；權限詢問待實機 |
 | 影音編解碼（MediaCodec） | 🟡 視訊／✅ 音訊（Mac、Simulator） | H.264、HEVC 由 Kernarium 的 Codec2 V4L2 → virtio-video → VideoToolbox；AAC 由 Kernarium 的 vendor Codec2 store 經 vsock 5558 交給 AudioToolbox（LC、HE、ELD 解碼，LC／HE 編碼，raw 與 ADTS）。映像不再含 FDK AAC、xHE-AAC、IAMF 與 H.264／HEVC 軟體編解碼器，藍牙 A2DP 不提供 AAC（Simulator 沒有 virtio-video，因此沒有 H.264／HEVC） |
 | ClearKey 播放（MediaDrm → MediaCrypto → MediaCodec） | ✅ Mac／🟡 iOS | 以 CENC 加密的 H.264 測試影片驗證：正確金鑰 60 個樣本全部解密並經硬體解碼器出正確畫面，錯誤金鑰解碼失敗。Simulator 沒有 H.264 解碼器，iOS 待實機 |
-| 全螢幕影片的 iOS 子母畫面 | 🔵 1.0 | 見下方「子母畫面」 |
+| 全螢幕影片的 iOS 子母畫面 | 🟡 | 見下方「子母畫面」：解碼畫面已可交給 app；背景時 guest GPU 被擋住造成解碼停住的問題待實機實驗 |
 | 通知 | ✅ Mac／🟡 iOS | 本機通知交給 UNUserNotificationCenter（前景也顯示），點通知打開 app；推播需要伺服器把 FCM 轉成 APNs |
 | 震動 | ✅ Mac／🟡 iOS | vendor Vibrator HAL（範例 vibrator 加上 host 轉送）經 vsock 5559 交給 Andarium，Core Haptics 播放時長、強度與 6 種預設效果；沒有 Taptic Engine 的裝置不連線 |
 | 背景執行 | ⚪ | Andarium 在背景時 iOS 會暫停 guest；背景音訊與 Now Playing |
@@ -103,6 +103,8 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 | Android PiP | 只有支援的 app（`enterPictureInPictureMode`、自動進入） | 系統級的小窗模式，WM Shell 知道比例與 RemoteActions |
 
 做法：iOS 的 PiP（`AVPictureInPictureController` 搭配 `AVSampleBufferDisplayLayer` 內容來源）顯示影片圖層的畫面，控制鈕對應到 MediaSession。關鍵限制：iOS 在背景不讓 app 送 Metal 指令，guest 合成的整個畫面在背景畫不出來，所以畫面要直接取自影片解碼的輸出（VideoToolbox 的 pixel buffer），而不是 guest 的合成結果；PiP 期間 app 靠音訊背景模式繼續執行，guest 才不會被暫停。依賴：MediaCodec 走 VideoToolbox、影片圖層的 sideband（W1）。
+
+進度與待解問題：解碼器的畫面已可交給 app（runtime API 34，`set_video_frames_callback`，每張畫面依顯示順序帶 VideoToolbox 的 CVPixelBuffer）。尚未解決：Andarium 進背景時會擋住 guest 的 GPU 請求（iOS 收回 GPU），SurfaceFlinger 因此停止合成、不再取走 app 的影片 buffer，MediaCodec 的輸出佇列滿了以後解碼就停，PiP 畫面也跟著停。要嘛 PiP 期間 iOS 仍讓 app 用 Metal（需要實機實驗確認），要嘛 guest 在 PiP 期間不經 GPU 也能消化畫面（例如把畫面合成改成丟棄、或讓影片 SurfaceView 走 sideband 由 host 直接顯示）。先以實機實驗確認前者。
 
 ### Quick Look
 
