@@ -86,6 +86,12 @@
         </activity>
 
         <provider
+            android:name=".ClipboardProvider"
+            android:authorities="org.idroid.host.clipboard"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <provider
             android:name=".PhotosProvider"
             android:authorities="org.idroid.host.photos"
             android:permission="com.android.providers.media.permission.MANAGE_CLOUD_MEDIA_PROVIDERS"

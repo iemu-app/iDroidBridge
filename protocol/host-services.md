@@ -42,8 +42,20 @@ body 是 UTF-8 文字。
 ```
 
 - guest → host：Android 的剪貼簿變更時送出（由 host 設定的內容不會回送）。`sensitive` 對應 Android 的 `ClipDescription.EXTRA_IS_SENSITIVE`，host 應該只放在本機、不同步到其他裝置。
-- host → guest：guest 直接設成 Android 的剪貼簿內容。什麼時候讀 iOS 的剪貼簿（以及因此跳出的貼上許可提示）由 host 決定。
+- host → guest：guest 直接設成 Android 的剪貼簿內容。只給沒有宣告 `clipboard.offer` 的 guest；iOS 讀別的 app 複製的內容時會先問使用者，所以 host 改用下面的 offer。
 - 文字上限 1 MiB。
+
+### `clipboard.offer`、`clipboard.read`（剪貼簿的延後讀取）
+
+guest 在 `hello` 的 `caps` 裡宣告 `clipboard.offer` 時，host 不主動讀 iOS 的剪貼簿，只說它有新的文字；Android 的 app 真的讀剪貼簿時，guest 才向 host 要。
+
+| `t` | 方向 | 欄位 | 意義 |
+|---|---|---|---|
+| `clipboard.offer` | host → guest | `id` | iOS 的剪貼簿有新的文字（`id` 是 `UIPasteboard.changeCount`）。guest 把 Android 的剪貼簿設成延後的文字，內容等有 app 讀取時才要。 |
+| `clipboard.read` | guest → host | `req`、`id` | 要 offer `id` 的文字。host 這時才讀 iOS 的剪貼簿（iOS 可能先問使用者）。 |
+| `clipboard.reply` | host → guest | `req` | body 是那段文字；剪貼簿已經換掉、沒有文字或使用者拒絕時，body 為空。 |
+
+guest 端：`ClipboardProvider` 以 `content://org.idroid.host.clipboard/ID` 提供這段文字，剪貼簿的描述帶 `com.kernarium.clipboard.DEFERRED_TEXT`；Android 的 ClipboardService（Kernarium 的 frameworks/base patch）在前景 app 第一次讀取時解析它，把剪貼簿換成那段文字。
 
 ### `config`（host → guest）
 
@@ -150,7 +162,7 @@ host → guest：
 
 ### 照片庫（`photos`，版本 1）
 
-`org.idroid.host` 的 `PhotosProvider` 是 Android 照片選擇器的雲端相簿（`CloudMediaProvider`），內容是 iOS 的照片庫。guest 發請求，host 以 `{"t": "photos.reply", "req": N, …}` 回應同一個 `req`；拒絕或失敗時回應只有 `error`。
+`org.idroid.host` 的 `PhotosProvider` 是 Android 照片選擇器的雲端相簿（`CloudMediaProvider`），內容是 iOS 的照片庫。guest 發請求，host 以 `{"t": "photos.reply", "req": N, …}` 回應同一個 `req`；拒絕或失敗時回應只有 `error`。guest 把型別以 `.reply` 結尾的訊息都當成對同一個 `req` 的回應。
 
 | 請求（guest → host） | 回應欄位 |
 |---|---|

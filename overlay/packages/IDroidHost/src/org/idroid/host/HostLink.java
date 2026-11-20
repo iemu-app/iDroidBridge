@@ -51,7 +51,7 @@ final class HostLink {
     static final String TAG = "IDroidHost";
     static final int PORT = 5557;
     static final int VERSION = 1;
-    private static final String[] CAPABILITIES = {"clipboard", "config", "share", "sharesheet", "ime", "open", "media", "photos", "camera"};
+    private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "config", "share", "sharesheet", "ime", "open", "media", "photos", "camera"};
 
     private static HostLink sInstance;
 
@@ -84,6 +84,10 @@ final class HostLink {
         Thread listener = new Thread(this::listen, "idroid-host-listen");
         listener.setDaemon(true);
         listener.start();
+    }
+
+    ClipboardBridge clipboard() {
+        return mClipboard;
     }
 
     boolean connected() {
@@ -202,7 +206,7 @@ final class HostLink {
         try {
             while (true) {
                 Frame frame = Frame.read(connection.in);
-                if ("photos.reply".equals(frame.type())) {
+                if (frame.type().endsWith(".reply")) {
                     CompletableFuture<Frame> waiting = mPending.get(frame.header.optInt("req", 0));
                     if (waiting != null) waiting.complete(frame);
                     continue;
@@ -252,6 +256,9 @@ final class HostLink {
                 }
                 case "clipboard":
                     mClipboard.applyFromHost(frame);
+                    break;
+                case "clipboard.offer":
+                    mClipboard.offerFromHost(frame);
                     break;
                 case "config":
                     ConfigBridge.apply(mContext, frame.header);
