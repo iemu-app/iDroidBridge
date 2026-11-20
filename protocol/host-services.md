@@ -208,7 +208,7 @@ host 第一次需要定位時（而且在前景）才向使用者要「使用 Ap
 
 | `t` | 方向 | 欄位 | 意義 |
 |---|---|---|---|
-| `share.targets` | guest → host | `targets`：`component`（"package/class"）、`label`、`icon`（body 裡 PNG 的長度） | 接受 `ACTION_SEND` 的 activity；連線時與 app 安裝、移除時送出，host 存到 App Group 給 Share Extension |
+| `share.targets` | guest → host | `targets`：`component`（"package/class"）、`label`、`icon`（body 裡 PNG 的長度）、`types` 與 `multipleTypes`（`ACTION_SEND`、`ACTION_SEND_MULTIPLE` 的 filter 接受的 MIME 樣式，萬用字元寫成 `image/*`、`*/*`） | 接受 `ACTION_SEND` 或 `ACTION_SEND_MULTIPLE` 的 activity；連線時與 app 安裝、移除時送出，host 存到 App Group 給 Share Extension，Share Extension 依 Android 的 MIME 比對規則只列出接受這次分享的 activity（沒有 `types` 時全部列出） |
 | `share.data` | host → guest | `id`、`offset` | body 是分享的檔案依序接起來的一段，送完才送 `share.receive` |
 | `share.receive` | host → guest | `id`、`files`：`name`、`mime`、`size`；可省略的 `target`、`text`、`subject` | guest 依 `size` 切出檔案（`content://org.idroid.host.incoming/ID/NAME`），以 `ACTION_SEND`／`ACTION_SEND_MULTIPLE` 啟動 `target`，沒有 `target` 時交給 Android 自己選 |
 

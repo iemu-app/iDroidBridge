@@ -28,14 +28,18 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * What the person shares from another application on the device: the host's
- * share extension lists the activities here that take shared text and files
- * (`share.targets`, sent again when applications change), and a share
+ * share extension lists the activities here that take shared text and files,
+ * with the types each takes (`share.targets`, sent again when applications
+ * change), and a share
  * arrives as pieces (`share.data`) and then `share.receive`, which starts the
  * chosen activity, or Android's own choice, with the text and the files
  * (IncomingProvider).
@@ -43,6 +47,8 @@ import java.util.Map;
 final class ShareReceiver {
     private static final int ICON_PIXELS = 96;
     private static final long KEEP_MS = 24 * 60 * 60_000L;
+    private static final String[] PROBES = {"*/*", "text/plain", "image/jpeg", "image/png", "video/mp4",
+            "audio/mpeg", "application/pdf", "application/octet-stream"};
 
     private final Context mContext;
     private final HostLink mLink;
@@ -80,12 +86,30 @@ final class ShareReceiver {
         new Thread(() -> {
             PackageManager manager = mContext.getPackageManager();
             Map<String, ResolveInfo> found = new LinkedHashMap<>();
-            for (String type : new String[] {"*/*", "text/plain", "image/*"}) {
-                Intent send = new Intent(Intent.ACTION_SEND).setType(type);
-                for (ResolveInfo info : manager.queryIntentActivities(send, PackageManager.MATCH_DEFAULT_ONLY)) {
-                    if (mContext.getPackageName().equals(info.activityInfo.packageName)) continue;
-                    found.putIfAbsent(new ComponentName(info.activityInfo.packageName, info.activityInfo.name)
-                            .flattenToShortString(), info);
+            // The types each activity's filters take, for one item and for
+            // several, so that the host offers it only what it takes. Each
+            // probe resolves to the filter that matches it, and "*/*" to one
+            // of every activity's filters.
+            Map<String, Set<String>> single = new HashMap<>();
+            Map<String, Set<String>> multiple = new HashMap<>();
+            for (String action : new String[] {Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE}) {
+                Map<String, Set<String>> taken = Intent.ACTION_SEND.equals(action) ? single : multiple;
+                for (String type : PROBES) {
+                    Intent send = new Intent(action).setType(type);
+                    for (ResolveInfo info : manager.queryIntentActivities(send,
+                            PackageManager.MATCH_DEFAULT_ONLY | PackageManager.GET_RESOLVED_FILTER)) {
+                        if (mContext.getPackageName().equals(info.activityInfo.packageName)) continue;
+                        String component = new ComponentName(info.activityInfo.packageName, info.activityInfo.name)
+                                .flattenToShortString();
+                        found.putIfAbsent(component, info);
+                        Set<String> types = taken.computeIfAbsent(component, key -> new TreeSet<>());
+                        if (info.filter == null) continue;
+                        for (int i = 0; i < info.filter.countDataTypes(); i++) {
+                            String pattern = info.filter.getDataType(i);
+                            // A filter keeps "image/*" as "image" and "*/*" as "*".
+                            types.add(pattern.indexOf('/') < 0 ? pattern + "/*" : pattern);
+                        }
+                    }
                 }
             }
             try {
@@ -97,7 +121,9 @@ final class ShareReceiver {
                 for (Map.Entry<String, ResolveInfo> entry : entries) {
                     byte[] icon = png(entry.getValue().loadIcon(manager));
                     targets.put(new JSONObject().put("component", entry.getKey())
-                            .put("label", entry.getValue().loadLabel(manager).toString()).put("icon", icon.length));
+                            .put("label", entry.getValue().loadLabel(manager).toString()).put("icon", icon.length)
+                            .put("types", new JSONArray(single.getOrDefault(entry.getKey(), Set.of())))
+                            .put("multipleTypes", new JSONArray(multiple.getOrDefault(entry.getKey(), Set.of()))));
                     icons.write(icon);
                 }
                 mLink.send(Frame.header("share.targets").put("targets", targets), icons.toByteArray());
