@@ -43,6 +43,9 @@ import java.util.HexFormat;
 public final class PhotosProvider extends CloudMediaProvider {
     static final String AUTHORITY = "org.idroid.host.photos";
     private static final String UNAVAILABLE = "unavailable";
+    private static final String NAMESPACE = "mediaprovider";
+    private static final String ALLOWLIST = "allowed_cloud_providers";
+    private static boolean sHoldingAllowlist;
     /** The host may first ask the person for access, so a reply can take a while. */
     private static final long TIMEOUT_MS = 120_000;
     private static final int PIECE = 1 << 20;
@@ -65,20 +68,37 @@ public final class PhotosProvider extends CloudMediaProvider {
     }
 
     /**
+     * Others write the allowlist too: LineageOS's SimpleDeviceConfig puts
+     * Google Photos there at every boot, at a moment of its own, and a device
+     * configuration reset (RescueParty) restores a default. Once the host has
+     * offered its library, any such write is answered with this provider.
+     */
+    private static synchronized void holdAllowlist(Context context) {
+        if (sHoldingAllowlist) return;
+        sHoldingAllowlist = true;
+        DeviceConfig.addOnPropertiesChangedListener(NAMESPACE, context.getMainExecutor(), properties -> {
+            if (properties.getKeyset().contains(ALLOWLIST)
+                    && !context.getPackageName().equals(properties.getString(ALLOWLIST, ""))) {
+                libraryChanged(context);
+            }
+        });
+    }
+
+    /**
      * Lets MediaProvider take this provider (its allowlist is device
      * configuration) and tells it the library may have changed. Allowing the
      * provider makes MediaProvider sync it, and a change event before that
      * finds no collection and fails, so the event goes only to a provider
      * already allowed. The allowlist is written as the default too, which a
-     * reset of device configuration (RescueParty) returns to.
+     * reset of device configuration returns to.
      */
     static void libraryChanged(Context context) {
+        holdAllowlist(context.getApplicationContext());
         new Thread(() -> {
             try {
-                String allowed = DeviceConfig.getString("mediaprovider", "allowed_cloud_providers", "");
+                String allowed = DeviceConfig.getString(NAMESPACE, ALLOWLIST, "");
                 if (!context.getPackageName().equals(allowed)) {
-                    DeviceConfig.setProperty("mediaprovider", "allowed_cloud_providers",
-                            context.getPackageName(), true);
+                    DeviceConfig.setProperty(NAMESPACE, ALLOWLIST, context.getPackageName(), true);
                     return;
                 }
                 Frame info = HostLink.get(context).request(Frame.header("photos.info"), null, TIMEOUT_MS);
