@@ -63,6 +63,9 @@ for dir in "$REPO_ROOT"/patches/*/; do
 	printf 'apply: %s applied to %s\n' "$name" "$project"
 done
 
+python3 "$REPO_ROOT/tools/check-privapp-allowlist.py" --aosp-source "$AOSP_SOURCE" ||
+	fail "a privileged permission is not allowlisted"
+
 mkdir -p "$AOSP_SOURCE/vendor/idroid"
 rsync -a --delete --checksum --exclude README.md \
 	"$REPO_ROOT/overlay/" "$AOSP_SOURCE/vendor/idroid/"
