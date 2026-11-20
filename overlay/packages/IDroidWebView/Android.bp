@@ -14,6 +14,9 @@ android_app {
     platform_apis: true,
     certificate: "platform",
     system_ext_specific: true,
+    // Applications run under either zygote, and each loads the provider's
+    // library for its own ABI.
+    compile_multilib: "both",
     jni_libs: ["libidroidwebview"],
     use_embedded_native_libs: true,
     optimize: {

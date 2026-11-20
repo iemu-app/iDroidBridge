@@ -8,6 +8,7 @@
     <application
         android:label="iDroid WebView"
         android:extractNativeLibs="false"
+        android:multiArch="true"
         android:hasCode="true">
         <!-- WebViewFactory refuses a provider without its native library. -->
         <meta-data
