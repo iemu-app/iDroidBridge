@@ -49,7 +49,7 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 
 | 項目 | 狀態 | 說明 |
 |---|---|---|
-| 剪貼簿雙向同步 | 🟡 | iOS → Android 只在切回 Andarium 且有變更時讀取 |
+| 剪貼簿雙向同步 | 🟡 | iOS → Android 只在切回 Andarium 且有變更時讀取；讀別的 app 複製的內容時 iOS 會跳「允許貼上」 |
 | 深色模式、語系、字體大小跟隨 iOS | ✅ Mac（Andarium）／🟡 iOS | Andarium 以 iPad app 在 Mac 上執行時，guest 跟著主機切成淺色、繁體中文 |
 | iOS 鍵盤作為 Android 輸入法 | 🟡 | 組字、自動修正、聽寫、Mac 輸入法；鍵盤高度回報給 Android |
 | 網址交給 Safari、OAuth 走 ASWebAuthenticationSession | 🟡 | 映像裡沒有瀏覽器 |
@@ -90,17 +90,19 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 | fork 簽章金鑰、release `20261120-idroid-r1` | ✅ | 金鑰只在建置機 |
 | release `idroid-r2`（主機服務、`/sdcard` 走 darwinfs） | ✅ | 驗證時發現 FUSE 快取與 vsock 監聽崩潰，於 r3 修正 |
 | release `idroid-r3`（分享面板、照片、相機、skiavk、上述修正） | ✅ | 主機服務全部通過；`/data/media/0` 由 init 掛載失敗（neverallow），改由 vold 掛載 |
-| release `idroid-r4`（vold 掛載、照片大小、`/data` 實驗用 fstab） | 🟡 | 建置中 |
+| release `idroid-r4`～`r8`（vold 掛載、照片大小、`/data` 放資料夾） | ✅ | r8 交給使用者實測 |
+| release `idroid-r9`～`r11`（Simulator 測試找到的問題） | ✅ | fs6 kernel：host socket 的 accept 被訊號中斷時不再釋放 listener（切到背景再回來會當機）；照片選擇器的允許清單由 IDroidHost 守住（LineageOS 的 SimpleDeviceConfig 開機時寫入 Google 相簿）；照片 ID 改用 URL-safe Base64（PhotoKit 的 ID 有斜線，MediaProvider 拿去組路徑） |
 | iOS runtime framework 重新打包為 ABI 30 | ✅ | runtime API 32（`android_host_data_path`） |
-| Andarium 接受新 release、iOS 實機測試 | 🟡 | 已接受 `idroid-r8`（/data 與 /sdcard 同時放資料夾時 vold 正確掛載）；Mac 上 Designed for iPad 跑通；AppStore 組態 IPA 交給使用者側載實測，測試清單見 iDroid 目錄的 `test-checklist-r8.md` |
+| Andarium 接受新 release、iOS 實機測試 | 🟡 | 已接受 `idroid-r11`；Simulator 上以 Andarium 為主機跑過檔案、背景切換、外觀、剪貼簿、照片選擇器、相機、分享、安裝 APK、恢復原廠、Erase 與 r8→r11 升級（Simulator 的 hwui 改用 GL，因為它沒有 Vulkan）；AppStore 組態 IPA 交給使用者側載，清單只列實機項目（`test-checklist-r11.md`） |
 | microG | 🔵 | 原始目標之一 |
 | release 出處記錄本倉庫的版本 | ⚪ | |
 | KernelSU | ⚪ | 最後；manual hooks（UML 沒有 kprobes），模組放 overlayfs |
 
 ## 近期順序
 
-1. 使用者以 r8 的 IPA 實機測試（清單 `test-checklist-r8.md`），依結果修正。
-2. Share Extension（從其他 iOS app 分享進 Android）。
-3. 定位（GNSS HAL 經 vsock）、網路狀態對齊 iOS。
-4. WebView W1。
-5. microG、darwinfs quota。
+1. 使用者以 r11 的 IPA 實機測試（清單 `test-checklist-r11.md`），依結果修正。
+2. iOS → Android 剪貼簿：回到前景時主動讀取會觸發 iOS 的「允許貼上」詢問，改成使用者貼上時才讀取（待決定做法）。
+3. Share Extension（從其他 iOS app 分享進 Android）。
+4. 定位（GNSS HAL 經 vsock）、網路狀態對齊 iOS。
+5. WebView W1。
+6. microG、darwinfs quota。
