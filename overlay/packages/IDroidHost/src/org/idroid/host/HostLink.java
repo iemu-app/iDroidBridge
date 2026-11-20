@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.idroid.host;
 
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.os.UserManager;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
@@ -160,6 +164,29 @@ final class HostLink {
         }
     }
 
+    /** Runs `work` on the main thread once the user's credential-encrypted storage is unlocked. */
+    private void whenUnlocked(Runnable work) {
+        if (mContext.getSystemService(UserManager.class).isUserUnlocked()) {
+            work.run();
+            return;
+        }
+        mContext.registerReceiver(new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                context.unregisterReceiver(this);
+                work.run();
+            }
+        }, new IntentFilter(Intent.ACTION_USER_UNLOCKED), Context.RECEIVER_NOT_EXPORTED);
+    }
+
+    private static void runQuietly(String what, Runnable work) {
+        try {
+            work.run();
+        } catch (RuntimeException e) {
+            Log.w(TAG, what + ": " + e);
+        }
+    }
+
     private void open(FileDescriptor fd) {
         Connection connection = new Connection(fd);
         Connection previous = mCurrent;
@@ -213,8 +240,14 @@ final class HostLink {
                         offered.add(hostCaps.optString(i));
                     }
                     mHostCapabilities = Collections.unmodifiableSet(offered);
-                    if (offered.contains("ime")) HostKeyboard.selectOnce(mContext);
-                    if (offered.contains("photos")) PhotosProvider.libraryChanged(mContext);
+                    // The host connects early in the boot, before the user's storage
+                    // (preferences, MediaProvider) is there.
+                    whenUnlocked(() -> {
+                        if (offered.contains("ime")) runQuietly("keyboard",
+                                () -> HostKeyboard.selectOnce(mContext));
+                        if (offered.contains("photos")) runQuietly("photos",
+                                () -> PhotosProvider.libraryChanged(mContext));
+                    });
                     break;
                 }
                 case "clipboard":

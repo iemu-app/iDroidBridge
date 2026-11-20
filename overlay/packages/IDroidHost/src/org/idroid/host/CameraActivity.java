@@ -12,6 +12,7 @@ import android.util.Log;
 import android.widget.Toast;
 
 import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -24,6 +25,10 @@ import java.io.OutputStream;
 public final class CameraActivity extends Activity {
     private static final long TIMEOUT_MS = 30 * 60_000;
     private static final int PIECE = 1 << 20;
+
+    /** The capture request in flight, to withdraw if this activity ends first. */
+    private volatile JSONObject mRequest;
+    private volatile boolean mAnswered;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -44,8 +49,10 @@ public final class CameraActivity extends Activity {
             int result = RESULT_CANCELED;
             Intent data = null;
             try {
-                Frame reply = link.request(Frame.header("camera.capture")
-                        .put("video", video).put("seconds", Math.max(0, seconds)), null, TIMEOUT_MS);
+                JSONObject header = Frame.header("camera.capture")
+                        .put("video", video).put("seconds", Math.max(0, seconds));
+                mRequest = header;
+                Frame reply = link.request(header, null, TIMEOUT_MS);
                 if (reply.header.has("handle")) {
                     copy(link, reply, output);
                     data = new Intent().setData(output);
@@ -66,6 +73,7 @@ public final class CameraActivity extends Activity {
             }
             int code = result;
             Intent answer = data;
+            mAnswered = true;
             runOnUiThread(() -> {
                 setResult(code, answer);
                 finish();
@@ -102,5 +110,20 @@ public final class CameraActivity extends Activity {
         float scale = 320f / longest;
         return Bitmap.createScaledBitmap(photo, Math.round(photo.getWidth() * scale),
                 Math.round(photo.getHeight() * scale), true);
+    }
+
+    /** Leaving before the host answered (Back, or the caller going away) closes the host's camera. */
+    @Override
+    protected void onDestroy() {
+        JSONObject request = mRequest;
+        if (isFinishing() && !mAnswered && request != null && request.has("req")) {
+            try {
+                HostLink.get(this).send(
+                        Frame.header("camera.dismiss").put("req", request.optInt("req")), null);
+            } catch (JSONException e) {
+                Log.w(HostLink.TAG, "camera.dismiss: " + e);
+            }
+        }
+        super.onDestroy();
     }
 }

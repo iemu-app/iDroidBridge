@@ -179,3 +179,5 @@ host → guest：`photos.reply`（同一個 `req`）：
 - 使用者取消或裝置沒有相機：`{"error": "…"}`。
 
 guest 把結果寫到呼叫者的 `EXTRA_OUTPUT`；照片沒有 `EXTRA_OUTPUT` 時以縮圖回傳（`data`）。
+
+guest → host：`{"t": "camera.dismiss", "req": 1}`，Android 端在 host 回應前先離開了（按返回鍵或呼叫者結束），host 收起相機。
