@@ -41,7 +41,7 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 | darwinfs：深路徑、`escape_names`、`revalidate` | ✅ | `/data` 用跳脫、不重新驗證；`/sdcard` 不跳脫、重新驗證 |
 | `/sdcard` 放在 iOS「檔案」app（Documents） | 🟡 | 由 vold 在準備使用者儲存空間時掛在 `/data/media/0`（只有 vold 能建這個目錄，Kernarium route p0029），「檔案」app 直接看到 /sdcard 的內容；MediaProvider 的 FUSE 對 darwinfs 卷宗不做快取（route p0019），host 改寫的檔案 Android 立刻看到。新建 guest 且卷宗區分大小寫時啟用；Mac 退回資料磁碟 |
 | 「檔案」app 的變更觸發 Android 重新索引 | 🟡 | `SharedStorageWatcher` → `media.scan` |
-| `/data` 改走 darwinfs | 🟡 | 實驗中：`fstab.uml_hostdata`（`data` 共享目錄、`escape_names`），由啟動器以 `androidboot.fstab_suffix` 選用（`boot_android.py --host-data`）；`/metadata` 與 `misc` 暫留在資料磁碟。正式版還要：兩個啟動器的選項、實例模型（目錄快照用 clonefile）、恢復原廠設定、host 端檔案描述元用量 |
+| `/data` 改走 darwinfs | 🟡 | 實驗通過（Mac，r5）：`fstab.uml_hostdata`（`hostdata` 共享目錄、`escape_names`），由啟動器以 `androidboot.fstab_suffix` 選用（`boot_android.py --host-data`）；首次開機 22 秒、app 更新與 dexopt、設定與更新重開機後仍在，host 端開著約 650 個檔案。`/metadata` 與 `misc` 暫留在資料磁碟。正式版還要：兩個啟動器的選項（runtime API）、darwinfs 自己調高檔案描述元上限（iOS 預設 256）並在檔案關閉後釋放、實例模型（目錄快照用 clonefile）、恢復原廠設定（recovery 清不到 host 目錄，改由啟動器處理） |
 | darwinfs quota | 🔵 | host 端記帳表（共享目錄根目錄的 xattr）、kernel `quotactl`、installd 改用 `quotactl_fd`；排在 `/data` 之後 |
 | Mac 不分大小寫卷宗上的 `/data` | ⚪ | 檔名跳脫或維持磁碟映像 |
 
@@ -50,13 +50,13 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 | 項目 | 狀態 | 說明 |
 |---|---|---|
 | 剪貼簿雙向同步 | 🟡 | iOS → Android 只在切回 Andarium 且有變更時讀取 |
-| 深色模式、語系、字體大小跟隨 iOS | 🟡 | |
+| 深色模式、語系、字體大小跟隨 iOS | ✅ Mac（Andarium）／🟡 iOS | Andarium 以 iPad app 在 Mac 上執行時，guest 跟著主機切成淺色、繁體中文 |
 | iOS 鍵盤作為 Android 輸入法 | 🟡 | 組字、自動修正、聽寫、Mac 輸入法；鍵盤高度回報給 Android |
 | 網址交給 Safari、OAuth 走 ASWebAuthenticationSession | 🟡 | 映像裡沒有瀏覽器 |
-| 分享：統一使用 iOS 分享面板 | ✅ 協定（Mac 上以模擬 host 驗證）／🟡 iOS | 以 RRO 覆寫 `config_chooserActivity`；Android app 以自訂 `UIActivity` 列在面板裡；沒有 iOS 端時退回 Android 原本的選單 |
+| 分享：統一使用 iOS 分享面板 | ✅ 協定（Mac 上以模擬 host 驗證）；Andarium 在 Mac 上收到面板請求、Android 端返回時收起；畫面待人工確認／🟡 iOS | 以 RRO 覆寫 `config_chooserActivity`；Android app 以自訂 `UIActivity` 列在面板裡；沒有 iOS 端時退回 Android 原本的選單 |
 | 從其他 iOS app 分享進 Android（Share Extension） | 🔵 | 外部面板只有一個「iDroid」項目，進去再選 Android app |
 | 照片：iOS 照片庫出現在 Android 原生照片選擇器 | ✅ 協定（Mac 上以模擬 host 驗證）／🟡 iOS | `CloudMediaProvider`；縮圖用 PhotoKit 現取，選中時才取原檔；RRO 設為預設雲端相簿。每筆要有檔案大小（選擇器拒收大小為 0 的項目）：取 PhotoKit 資源記錄的大小（`fileSize`，非公開鍵，上架審核有風險），取不到時用像素或長度估計。不做 DCIM 鏡像或照片檔案系統 |
-| 相機：拍照 intent 交給 iOS 相機 | ✅ 協定（Mac 上以模擬 host 驗證）／🟡 iOS | `ACTION_IMAGE_CAPTURE`／`VIDEO_CAPTURE`，結果寫回 app 指定的 URI |
+| 相機：拍照 intent 交給 iOS 相機 | ✅ 協定（Mac 上以模擬 host 驗證）；Android 端先離開時以 `camera.dismiss` 收起相機／🟡 iOS | `ACTION_IMAGE_CAPTURE`／`VIDEO_CAPTURE`，結果寫回 app 指定的 URI |
 | 定位 | 🔵 | GNSS HAL 經 vsock，iOS 端 CLLocationManager，有需求才啟動 |
 | 通知、背景執行 | ⚪ | 本機通知交給 UNUserNotificationCenter；推播需要伺服器把 FCM 轉成 APNs；背景音訊與 Now Playing |
 | 文字轉語音、語音辨識、列印、生物辨識 | ⚪ | |
@@ -91,8 +91,8 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 | release `idroid-r2`（主機服務、`/sdcard` 走 darwinfs） | ✅ | 驗證時發現 FUSE 快取與 vsock 監聽崩潰，於 r3 修正 |
 | release `idroid-r3`（分享面板、照片、相機、skiavk、上述修正） | ✅ | 主機服務全部通過；`/data/media/0` 由 init 掛載失敗（neverallow），改由 vold 掛載 |
 | release `idroid-r4`（vold 掛載、照片大小、`/data` 實驗用 fstab） | 🟡 | 建置中 |
-| iOS runtime framework 重新打包為 ABI 30 | 🔵 | |
-| Andarium 接受新 release、iOS 實機測試 | 🔵 | 需要實機與簽章 |
+| iOS runtime framework 重新打包為 ABI 30 | ✅ | runtime API 32（`android_host_data_path`） |
+| Andarium 接受新 release、iOS 實機測試 | 🟡 | 已接受 `idroid-r6`，Mac 上以 Designed for iPad 跑通開機與主機服務連線；實機測試需要實機與簽章 |
 | microG | 🔵 | 原始目標之一 |
 | release 出處記錄本倉庫的版本 | ⚪ | |
 | KernelSU | ⚪ | 最後；manual hooks（UML 沒有 kprobes），模組放 overlayfs |
