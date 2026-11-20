@@ -41,7 +41,7 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 | darwinfs：深路徑、`escape_names`、`revalidate` | ✅ | `/data` 用跳脫、不重新驗證；`/sdcard` 不跳脫、重新驗證 |
 | `/sdcard` 放在 iOS「檔案」app（Documents） | 🟡 | 由 vold 在準備使用者儲存空間時掛在 `/data/media/0`（只有 vold 能建這個目錄，Kernarium route p0029），「檔案」app 直接看到 /sdcard 的內容；MediaProvider 的 FUSE 對 darwinfs 卷宗不做快取（route p0019），host 改寫的檔案 Android 立刻看到。新建 guest 且卷宗區分大小寫時啟用；Mac 退回資料磁碟 |
 | 「檔案」app 的變更觸發 Android 重新索引 | 🟡 | `SharedStorageWatcher` → `media.scan` |
-| `/data` 改走 darwinfs | 🟡 | 實驗通過（Mac，r5）：`fstab.uml_hostdata`（`hostdata` 共享目錄、`escape_names`），由啟動器以 `androidboot.fstab_suffix` 選用（`boot_android.py --host-data`）；首次開機 22 秒、app 更新與 dexopt、設定與更新重開機後仍在，host 端開著約 650 個檔案。`/metadata` 與 `misc` 暫留在資料磁碟。正式版還要：兩個啟動器的選項（runtime API）、darwinfs 自己調高檔案描述元上限（iOS 預設 256）並在檔案關閉後釋放、實例模型（目錄快照用 clonefile）、恢復原廠設定（recovery 清不到 host 目錄，改由啟動器處理） |
+| `/data` 改走 darwinfs | ✅ Mac／🟡 iOS | 新的 iPhone／iPad guest 預設把 /data 放在 guest 目錄的 `data` 資料夾（`Guest.dataInFolder`、runtime API 32 `android_host_data_path`），`data.img` 只留 /metadata 與 misc；更新時資料夾跟磁碟一起做 APFS clone 快照，還原、清除也一起；資料夾不見就拒絕開機。Android 的「清除所有資料」由啟動器處理：recovery 格式化閒置的 userdata 分割區，啟動器看到 ext4 superblock 就清空 /data 資料夾，「檔案」app 的 /sdcard 資料夾保留。darwinfs 自己調高 host 端檔案描述元上限 |
 | darwinfs quota | 🔵 | host 端記帳表（共享目錄根目錄的 xattr）、kernel `quotactl`、installd 改用 `quotactl_fd`；排在 `/data` 之後 |
 | Mac 不分大小寫卷宗上的 `/data` | ⚪ | 檔名跳脫或維持磁碟映像 |
 
@@ -92,16 +92,15 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 | release `idroid-r3`（分享面板、照片、相機、skiavk、上述修正） | ✅ | 主機服務全部通過；`/data/media/0` 由 init 掛載失敗（neverallow），改由 vold 掛載 |
 | release `idroid-r4`（vold 掛載、照片大小、`/data` 實驗用 fstab） | 🟡 | 建置中 |
 | iOS runtime framework 重新打包為 ABI 30 | ✅ | runtime API 32（`android_host_data_path`） |
-| Andarium 接受新 release、iOS 實機測試 | 🟡 | 已接受 `idroid-r7`（主機的 hello 在使用者解鎖後才設定鍵盤與照片），Mac 上以 Designed for iPad 跑通開機與主機服務連線；實機測試需要實機與簽章 |
+| Andarium 接受新 release、iOS 實機測試 | 🟡 | 已接受 `idroid-r8`（/data 與 /sdcard 同時放資料夾時 vold 正確掛載）；Mac 上 Designed for iPad 跑通；AppStore 組態 IPA 交給使用者側載實測，測試清單見 iDroid 目錄的 `test-checklist-r8.md` |
 | microG | 🔵 | 原始目標之一 |
 | release 出處記錄本倉庫的版本 | ⚪ | |
 | KernelSU | ⚪ | 最後；manual hooks（UML 沒有 kprobes），模組放 overlayfs |
 
 ## 近期順序
 
-1. r4：在 Mac 驗證共用儲存空間（vold 掛載）與 `/data` 實驗，commit 並發布。
-2. Andarium 接受 r4，以 Designed for iPad 在 Mac 上跑 iOS 端（分享面板、PhotoKit、相機）。
-3. `/data` 走 darwinfs 的實驗（第四次建置）：開機、安裝 app、資料庫負載、重開機後資料仍在、host 端檔案描述元用量。
-4. 實驗成立後：正式的啟動器選項與實例模型，再加 quota。
-5. iOS 實機測試（需要實機與簽章）。
-6. WebView W1。
+1. 使用者以 r8 的 IPA 實機測試（清單 `test-checklist-r8.md`），依結果修正。
+2. Share Extension（從其他 iOS app 分享進 Android）。
+3. 定位（GNSS HAL 經 vsock）、網路狀態對齊 iOS。
+4. WebView W1。
+5. microG、darwinfs quota。
