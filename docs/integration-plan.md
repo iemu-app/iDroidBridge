@@ -52,7 +52,7 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 | guest 的 TCP／UDP 走 iOS socket（含 loopback 監聽） | ✅ Mac／🟡 iOS | Android 的 DHCP、10.0.2.0/24、multicast 留在 guest 自己的協定堆疊 |
 | ping、traceroute（ICMP datagram socket） | ✅ Mac | |
 | Andarium 預設開啟 host sockets（loopback） | 🟡 | runtime API 31 |
-| 網路狀態對齊 iOS（NWPathMonitor → Android 連線狀態） | 🔵 1.0 | Wi-Fi／行動網路、計量 |
+| 網路狀態對齊 iOS（NWPathMonitor → Android 連線狀態） | ✅ Mac／Simulator | NWPathMonitor 的計量狀態對到 Android 的連線狀態（`network.state`）；Wi-Fi／行動網路的實際切換待實機 |
 | DNS 改走 iOS 解析器 | ⚪ | 目前仍經 10.0.2.3 |
 | iOS「區域網路」權限提示、UDP traceroute 的錯誤佇列、VpnService | ⚪ | |
 
@@ -76,18 +76,18 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 | iOS 鍵盤作為 Android 輸入法 | 🟡 | 組字、自動修正、聽寫、Mac 輸入法；鍵盤高度回報給 Android |
 | 網址交給 Safari、OAuth 走 ASWebAuthenticationSession | 🟡 | 映像裡沒有瀏覽器 |
 | 分享：統一使用 iOS 分享面板 | ✅ 協定（Mac 上以模擬 host 驗證）；Andarium 在 Mac 上收到面板請求、Android 端返回時收起；畫面待人工確認／🟡 iOS | 以 RRO 覆寫 `config_chooserActivity`；Android app 以自訂 `UIActivity` 列在面板裡；沒有 iOS 端時退回 Android 原本的選單 |
-| 從其他 iOS app 分享進 Android（Share Extension） | 🔵 1.0 | 外部面板只有一個「iDroid」項目，進去再選 Android app |
-| 圖片、影片、音訊、PDF、Office 文件交給 iOS Quick Look | 🔵 1.0 | 見下方「Quick Look」 |
+| 從其他 iOS app 分享進 Android（Share Extension） | 🟡 | Share Extension 把檔案與文字放進 App Group，Andarium 交給選定的 Android activity；分享目標清單要能看到使用者裝的 app（r19 修正套件可見性），待 Simulator 重驗 |
+| 圖片、影片、音訊、PDF、Office 文件交給 iOS Quick Look | ✅ Mac／Simulator | 見下方「Quick Look」；標註寫回待實機 |
 | 照片：iOS 照片庫出現在 Android 原生照片選擇器 | ✅ 協定（Mac 上以模擬 host 驗證）／🟡 iOS | `CloudMediaProvider`；縮圖用 PhotoKit 現取，選中時才取原檔；RRO 設為預設雲端相簿。每筆要有檔案大小（選擇器拒收大小為 0 的項目）：取 PhotoKit 資源記錄的大小（`fileSize`，非公開鍵，上架審核有風險），取不到時用像素或長度估計 |
 | 照片：Android 存的照片一律進 iOS 相簿 | ✅ Simulator | Andarium 每 5 秒看 /sdcard 的 DCIM、Pictures、Movies，放了 15 秒沒變的照片與影片以「只新增」權限存進 iOS 照片圖庫，成功後從 /sdcard 刪除並通知 MediaProvider；跳過暫存、隱藏檔與 `.nomedia` 資料夾。移除 LineageOS 的相簿 app（Glimpse） |
 | 照片：iphotofs（iOS 照片庫做成 Android 的媒體 volume） | ⚪ | 補上 MediaStore／`READ_MEDIA_IMAGES` 與 SAF 看不到 iOS 照片的缺口（自建相簿的 app：WhatsApp、IG、Telegram、LINE）。做法：主機端以 PhotoKit 產生虛擬目錄、開檔才匯出原檔；guest 端掛成 vold StubVolume（ARC 的做法）。難點：MediaProvider 掃描與縮圖會讀每個檔案，要改成向主機要中繼資料與縮圖；PhotoKit 不能讀原檔的一段；darwinfs 要加開檔時產生檔案的掛鉤（bridge ABI）。先做唯讀 spike，量一萬張的掃描成本 |
 | 相機：拍照 intent 交給 iOS 相機 | ✅ 協定（Mac 上以模擬 host 驗證）；Android 端先離開時以 `camera.dismiss` 收起相機／🟡 iOS | `ACTION_IMAGE_CAPTURE`／`VIDEO_CAPTURE`，結果寫回 app 指定的 URI |
-| 定位 | 🔵 1.0 | GNSS HAL 經 vsock，iOS 端 CLLocationManager，有需求才啟動 |
-| 影音編解碼（MediaCodec） | 🟡 視訊／🔵 1.0 音訊 | H.264、HEVC 已由 Kernarium 的 Codec2 V4L2 → virtio-video → VideoToolbox 處理；要補 AudioToolbox（AAC 等），並依授權拿掉 FDK AAC 與 H.264／HEVC 軟體編解碼器 |
-| ClearKey 播放（MediaDrm → MediaCrypto → MediaCodec） | ❓ | 1.0 必須能播。映像有 ClearKey DRM HAL；Kernarium 修過 HAL 讀不到 app 的 memfd 加密緩衝區（每次解密都失敗）的問題，但修正後沒有端到端播放的紀錄。待以 CENC 加密的測試影片在 Mac 與 iOS 上驗證 |
+| 定位 | ✅ Mac／Simulator | IDroidHost 擔任 GPS 與 network 兩個 provider，Andarium 以 CLLocationManager 回報；權限詢問待實機 |
+| 影音編解碼（MediaCodec） | 🟡 視訊／✅ 音訊（Mac、Simulator） | H.264、HEVC 由 Kernarium 的 Codec2 V4L2 → virtio-video → VideoToolbox；AAC 由 Kernarium 的 vendor Codec2 store 經 vsock 5558 交給 AudioToolbox（LC、HE、ELD 解碼，LC／HE 編碼，raw 與 ADTS）。映像不再含 FDK AAC、xHE-AAC、IAMF 與 H.264／HEVC 軟體編解碼器，藍牙 A2DP 不提供 AAC（Simulator 沒有 virtio-video，因此沒有 H.264／HEVC） |
+| ClearKey 播放（MediaDrm → MediaCrypto → MediaCodec） | ✅ Mac／🟡 iOS | 以 CENC 加密的 H.264 測試影片驗證：正確金鑰 60 個樣本全部解密並經硬體解碼器出正確畫面，錯誤金鑰解碼失敗。Simulator 沒有 H.264 解碼器，iOS 待實機 |
 | 全螢幕影片的 iOS 子母畫面 | 🔵 1.0 | 見下方「子母畫面」 |
-| 通知 | 🔵 1.0 | 本機通知交給 UNUserNotificationCenter；推播需要伺服器把 FCM 轉成 APNs |
-| 震動 | 🔵 1.0 | vendor Vibrator HAL（AIDL）經 vsock 交給 Andarium（同動作感測器的做法）；iOS 端用 Core Haptics 播時長、強度與組合效果，預設效果（點擊、雙擊、重擊）用 UIImpactFeedbackGenerator；沒有 Taptic Engine 的裝置（iPad）回報沒有震動器 |
+| 通知 | ✅ Mac／🟡 iOS | 本機通知交給 UNUserNotificationCenter（前景也顯示），點通知打開 app；推播需要伺服器把 FCM 轉成 APNs |
+| 震動 | ✅ Mac／🟡 iOS | vendor Vibrator HAL（範例 vibrator 加上 host 轉送）經 vsock 5559 交給 Andarium，Core Haptics 播放時長、強度與 6 種預設效果；沒有 Taptic Engine 的裝置不連線 |
 | 背景執行 | ⚪ | Andarium 在背景時 iOS 會暫停 guest；背景音訊與 Now Playing |
 | 文字轉語音、語音辨識、列印、生物辨識 | ⚪ | |
 
@@ -118,7 +118,7 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 
 | 階段 | 狀態 | 內容 |
 |---|---|---|
-| W1 原生 layer | 🔵 1.0 | SurfaceView 加 sideband → drm_hwcomposer 挖洞 → iOS 端把原生 view 放在 guest 畫面底下、觸控穿透 |
+| W1 原生 layer | ✅ Mac／Simulator | drm_hwcomposer 把帶 KHOL id 的 sideband 層挖成透明洞、每幀經 virtio-gpu 私有 context 把位置送給 host；host 保留 alpha、在同一個 Core Animation 交易裡把 app 的 view 放在洞下、洞內的觸控交給該 view（runtime API 33）。Simulator 上以測試 app 確認：捲動時對齊、標題列與對話框（含變暗層）蓋在上面、洞內觸控給 iOS view、洞上的 Android 按鈕仍可按、離開 app 後移除；實機的 Metal 直接呈現路徑待測 |
 | W2 最小 provider | 🔵 1.0 | 載入、導覽、JS、基本設定與回呼 |
 | W3 完整 API | 🔵 1.0 | JS interface、Cookie、檔案選擇、下載、權限 |
 | W4 收尾 | 🔵 1.0 | 拿掉 Chromium WebView；Custom Tabs、OAuth 改走 iOS |
@@ -147,8 +147,8 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 | iOS runtime framework 重新打包為 ABI 30 | ✅ | runtime API 32（`android_host_data_path`） |
 | Andarium 接受新 release、iOS 實機測試 | 🟡 | 已接受 `idroid-r12`；Simulator 上以 Andarium 為主機跑過檔案、照片匯出、背景切換、外觀、剪貼簿、照片選擇器、相機、分享、安裝 APK、恢復原廠、Erase 與 r8→r12 升級（Simulator 的 hwui 改用 GL，因為它沒有 Vulkan）；AppStore 組態 IPA 交給使用者側載，清單只列實機項目（`test-checklist-r12.md`） |
 | microG | 🔵 1.0 | 原始目標之一；簽章偽裝的 patch 已在 Kernarium route p0007 |
-| release 出處記錄本倉庫的版本 | 🔵 1.0 | GPL 對應原始碼：Kernarium fork、本倉庫、LineageOS 版本釘選、kernel |
-| 精簡預裝 app | 🔵 1.0 | 已移除 Glimpse（r12）。提議再移除：Twelve（音樂）、Camelot（PDF，改由 Quick Look）、Etar（日曆）、Calculator、Seedvault 與聯絡人備份、彩蛋、gbaservice、telephony.qns；Kernarium 的建置檢查與 target-files 驗證器一併更新 |
+| release 出處記錄本倉庫的版本 | ✅ | `/product/etc/idroid/revision.txt` 記錄本倉庫的 commit（GPL 對應原始碼：Kernarium fork、本倉庫、LineageOS 版本釘選、kernel） |
+| 精簡預裝 app | ✅ | 桌面只剩「檔案」與「設定」；Kernarium 的建置檢查與 target-files 驗證器拒絕移除的套件再出現 |
 | 品牌 | 🔵 1.0 | app 名稱、圖示、bundle ID（目前沿用 Kernarium 的 Andarium） |
 | KernelSU | ⚪ | 最後；manual hooks（UML 沒有 kprobes），模組放 overlayfs |
 
