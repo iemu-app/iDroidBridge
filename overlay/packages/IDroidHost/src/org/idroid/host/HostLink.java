@@ -51,7 +51,7 @@ final class HostLink {
     static final String TAG = "IDroidHost";
     static final int PORT = 5557;
     static final int VERSION = 1;
-    private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "config", "share", "sharesheet", "ime", "open", "media", "photos", "camera"};
+    private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "share.receive", "config", "share", "sharesheet", "ime", "open", "media", "photos", "camera"};
 
     private static HostLink sInstance;
 
@@ -59,6 +59,7 @@ final class HostLink {
     private final Handler mMain = new Handler(Looper.getMainLooper());
     private final ExecutorService mSender = Executors.newSingleThreadExecutor();
     private final ClipboardBridge mClipboard;
+    private final ShareReceiver mShares;
     private volatile Connection mCurrent;
     private final AtomicInteger mNextRequest = new AtomicInteger(1);
     /** Requests waiting for the host's reply, by number. */
@@ -77,6 +78,7 @@ final class HostLink {
     private HostLink(Context context) {
         mContext = context;
         mClipboard = new ClipboardBridge(context, this);
+        mShares = new ShareReceiver(context, this);
     }
 
     void start() {
@@ -272,6 +274,7 @@ final class HostLink {
                     // A new host knows nothing of the location the providers want.
                     if (offered.contains("location")) LocationBridge.get().requestChanged();
                     if (offered.contains("notifications")) NotificationBridge.hostConnected();
+                    if (offered.contains("share.receive")) mShares.hostConnected();
                     // The host connects early in the boot, before the user's storage
                     // (preferences, MediaProvider) is there.
                     whenUnlocked(() -> {
@@ -287,6 +290,12 @@ final class HostLink {
                     break;
                 case "clipboard.offer":
                     mClipboard.offerFromHost(frame);
+                    break;
+                case "share.data":
+                    mShares.data(frame);
+                    break;
+                case "share.receive":
+                    mShares.receive(frame);
                     break;
                 case "notification.open":
                     NotificationBridge.open(frame.header.optString("key"));

@@ -202,6 +202,16 @@ host 只開共用儲存空間之內的 `path`（不跟隨符號連結、不接�
 
 host 第一次需要定位時（而且在前景）才向使用者要「使用 App 期間」的定位權限；被拒絕時不送 `location.fix`。
 
+### 從裝置分享進 Android（`share.receive`，版本 1）
+
+裝置的 Share Extension（分享面板的「Android」）列出 guest 的分享目標，使用者選一個後，Andarium 把內容送進來。
+
+| `t` | 方向 | 欄位 | 意義 |
+|---|---|---|---|
+| `share.targets` | guest → host | `targets`：`component`（"package/class"）、`label`、`icon`（body 裡 PNG 的長度） | 接受 `ACTION_SEND` 的 activity；連線時與 app 安裝、移除時送出，host 存到 App Group 給 Share Extension |
+| `share.data` | host → guest | `id`、`offset` | body 是分享的檔案依序接起來的一段，送完才送 `share.receive` |
+| `share.receive` | host → guest | `id`、`files`：`name`、`mime`、`size`；可省略的 `target`、`text`、`subject` | guest 依 `size` 切出檔案（`content://org.idroid.host.incoming/ID/NAME`），以 `ACTION_SEND`／`ACTION_SEND_MULTIPLE` 啟動 `target`，沒有 `target` 時交給 Android 自己選 |
+
 ### 通知（`notifications`，版本 1）
 
 `org.idroid.host` 的 `NotificationBridge` 是 Android 的通知監聽器（framework 開機時授權）。常駐、前景服務的通知與群組摘要不送。

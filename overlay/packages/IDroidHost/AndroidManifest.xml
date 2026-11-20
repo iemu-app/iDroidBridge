@@ -148,6 +148,12 @@
         </service>
 
         <provider
+            android:name=".IncomingProvider"
+            android:authorities="org.idroid.host.incoming"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <provider
             android:name=".ClipboardProvider"
             android:authorities="org.idroid.host.clipboard"
             android:exported="false"
