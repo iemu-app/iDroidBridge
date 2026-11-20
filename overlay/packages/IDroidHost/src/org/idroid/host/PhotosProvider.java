@@ -32,6 +32,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.HexFormat;
 
 /**
@@ -103,7 +104,7 @@ public final class PhotosProvider extends CloudMediaProvider {
                 }
                 Frame info = HostLink.get(context).request(Frame.header("photos.info"), null, TIMEOUT_MS);
                 MediaStore.notifyCloudMediaChangedEvent(context.getContentResolver(), AUTHORITY,
-                        info.header.optString("collection", UNAVAILABLE));
+                        collection(info.header.optString("collection", UNAVAILABLE)));
             } catch (IOException | RuntimeException e) {
                 Log.w(HostLink.TAG, "photo library change: " + e);
             }
@@ -117,7 +118,7 @@ public final class PhotosProvider extends CloudMediaProvider {
         long generation = 0;
         try {
             Frame reply = link().request(Frame.header("photos.info"), null, TIMEOUT_MS);
-            collection = reply.header.getString("collection");
+            collection = collection(reply.header.getString("collection"));
             generation = reply.header.getLong("generation");
         } catch (IOException | JSONException e) {
             Log.w(HostLink.TAG, "photos.info: " + e);
@@ -142,12 +143,12 @@ public final class PhotosProvider extends CloudMediaProvider {
                 String page = extras.getString(CloudMediaProviderContract.EXTRA_PAGE_TOKEN);
                 if (page != null) header.put("page", page);
                 Frame reply = link().request(header, null, TIMEOUT_MS);
-                collection = reply.header.getString("collection");
+                collection = collection(reply.header.getString("collection"));
                 JSONArray items = reply.header.optJSONArray("items");
                 for (int i = 0; items != null && i < items.length(); i++) {
                     JSONObject item = items.getJSONObject(i);
                     cursor.addRow(new Object[] {
-                        item.getString("id"), item.optLong("taken"), item.optLong("gen"),
+                        mediaId(item.getString("id")), item.optLong("taken"), item.optLong("gen"),
                         item.optString("mime", "image/jpeg"),
                         MediaColumns.STANDARD_MIME_TYPE_EXTENSION_NONE, item.optLong("bytes", 0),
                         null, item.optLong("ms", 0), item.optBoolean("fav") ? 1 : 0,
@@ -178,9 +179,9 @@ public final class PhotosProvider extends CloudMediaProvider {
             Frame reply = link().request(Frame.header("photos.deleted")
                     .put("since", extras.getLong(CloudMediaProviderContract.EXTRA_SYNC_GENERATION, 0)),
                     null, TIMEOUT_MS);
-            collection = reply.header.getString("collection");
+            collection = collection(reply.header.getString("collection"));
             JSONArray ids = reply.header.optJSONArray("ids");
-            for (int i = 0; ids != null && i < ids.length(); i++) cursor.addRow(new Object[] {ids.getString(i)});
+            for (int i = 0; ids != null && i < ids.length(); i++) cursor.addRow(new Object[] {mediaId(ids.getString(i))});
             out.putStringArrayList(ContentResolver.EXTRA_HONORED_ARGS, new ArrayList<>(Arrays.asList(
                     CloudMediaProviderContract.EXTRA_SYNC_GENERATION)));
         } catch (IOException | JSONException e) {
@@ -198,7 +199,7 @@ public final class PhotosProvider extends CloudMediaProvider {
                 && extras.getBoolean(CloudMediaProviderContract.EXTRA_PREVIEW_THUMBNAIL, false);
         Frame reply;
         try {
-            reply = link().request(Frame.header("photos.preview").put("id", mediaId)
+            reply = link().request(Frame.header("photos.preview").put("id", hostId(mediaId))
                     .put("w", Math.max(1, size.x)).put("h", Math.max(1, size.y))
                     .put("thumb", thumbnail), null, TIMEOUT_MS);
         } catch (IOException | JSONException e) {
@@ -222,7 +223,7 @@ public final class PhotosProvider extends CloudMediaProvider {
             File partial = new File(directory, target.getName() + ".part");
             int handle = 0;
             try {
-                Frame opened = link().request(Frame.header("photos.open").put("id", mediaId), null, TIMEOUT_MS);
+                Frame opened = link().request(Frame.header("photos.open").put("id", hostId(mediaId)), null, TIMEOUT_MS);
                 handle = opened.header.getInt("handle");
                 long size = opened.header.getLong("size");
                 try (OutputStream out = new FileOutputStream(partial)) {
@@ -270,6 +271,31 @@ public final class PhotosProvider extends CloudMediaProvider {
             }
         }, "idroid-host-preview").start();
         return pipe[0];
+    }
+
+    /**
+     * The media ID MediaProvider gets for a host's. MediaProvider puts it in
+     * a path (the picker's synthetic files), and the host's IDs hold '/'
+     * (PhotoKit's "UUID/L0/001"), so it is the host's in URL-safe Base64.
+     */
+    private static String mediaId(String hostId) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(hostId.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String hostId(String mediaId) throws FileNotFoundException {
+        try {
+            return new String(Base64.getUrlDecoder().decode(mediaId), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            throw new FileNotFoundException("not a media ID of this provider: " + mediaId);
+        }
+    }
+
+    /**
+     * The collection ID MediaProvider gets for the host's. It names the media
+     * ID scheme too, so a picker that synced IDs of another scheme starts over.
+     */
+    private static String collection(String hostCollection) {
+        return UNAVAILABLE.equals(hostCollection) ? hostCollection : hostCollection + ":b64";
     }
 
     /** A cache file name for a media ID, which may hold any character. */
