@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-<!-- The device's location serves Android's "gps" and "network" providers (org.idroid.host). -->
+<!-- The device's location serves Android's "gps" and "network" providers (org.idroid.host).
+     The machine has no satellite receiver of its own, so android.hardware.location.gps stays
+     out: applications that look for it use the network provider, which has the same fixes. -->
 <permissions>
     <feature name="android.hardware.location" />
-    <feature name="android.hardware.location.gps" />
     <feature name="android.hardware.location.network" />
 </permissions>
