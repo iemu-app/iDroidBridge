@@ -66,4 +66,9 @@ done
 mkdir -p "$AOSP_SOURCE/vendor/idroid"
 rsync -a --delete --checksum --exclude README.md \
 	"$REPO_ROOT/overlay/" "$AOSP_SOURCE/vendor/idroid/"
-printf 'apply: overlay synchronized to vendor/idroid\n'
+# The image names the revision of this repository it was built from, the
+# companion of the release's own provenance, for the source it corresponds to.
+revision=$(git -C "$REPO_ROOT" rev-parse HEAD)
+[ -z "$(git -C "$REPO_ROOT" status --porcelain)" ] || revision="$revision-dirty"
+printf '%s\n' "$revision" > "$AOSP_SOURCE/vendor/idroid/config/revision.txt"
+printf 'apply: overlay synchronized to vendor/idroid at %s\n' "$revision"

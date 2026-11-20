@@ -9,6 +9,13 @@ PRODUCT_PACKAGES += \
     IDroidHost \
     privapp_allowlist_org.idroid.host.xml
 
+# The revision of the iDroid repository the image was built from
+# (tools/apply.sh writes it).
+ifneq ($(wildcard vendor/idroid/config/revision.txt),)
+PRODUCT_COPY_FILES += \
+    vendor/idroid/config/revision.txt:$(TARGET_COPY_OUT_PRODUCT)/etc/idroid/revision.txt
+endif
+
 # The device's location serves the "gps" and "network" providers.
 PRODUCT_COPY_FILES += \
     vendor/idroid/config/idroid_location.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/idroid_location.xml

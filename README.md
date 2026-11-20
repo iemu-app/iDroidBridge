@@ -17,7 +17,7 @@ guest kernel、host runtime（UML on Darwin）和 Android 的建置流程目前�
 
 ## 與 Kernarium 的關係
 
-目前的建置疊在 Kernarium 之上：建置機先套用 Kernarium 的 `android/lineage-24` patch series 與 overlay，再執行 `tools/apply.sh` 套用這裡的修改（overlay 同步到 `vendor/idroid`，由 Kernarium 的 product 與 board 設定在存在時引入）。日後若我們的修改涵蓋了 Kernarium 的部分，就把那些 series 搬過來，由這個倉庫完整擁有 Android 的產出。
+目前的建置疊在 Kernarium 之上：建置機先套用 Kernarium 的 `android/lineage-24` patch series 與 overlay，再執行 `tools/apply.sh` 套用這裡的修改（overlay 同步到 `vendor/idroid`，由 Kernarium 的 product 與 board 設定在存在時引入）。日後若我們的修改涵蓋了 Kernarium 的部分，就把那些 series 搬過來，由這個倉庫完整擁有 Android 的產出。`apply.sh` 也把這個倉庫的版本（有未提交的修改時加上 `-dirty`）寫進 `vendor/idroid/config/revision.txt`，映像裡在 `/product/etc/idroid/revision.txt`，對應 release 自己記錄的 Kernarium 與 LineageOS 版本，一起構成 GPL 的對應原始碼。
 
 升級上游版本時，先更新 `pin/`，再把每組 patch series 重新套到新的版本上。
 
