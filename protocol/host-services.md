@@ -178,6 +178,19 @@ host → guest：`{"t": "photos.changed"}`，照片庫有變動，guest 請 Medi
 
 `generation` 是 host 依 PhotoKit 的 persistent change token 維護的遞增序號；`collection` 變了表示 host 無法提供增量變更，MediaProvider 會整個重新同步。host 在 Andarium 位於前景時才向使用者要照片權限，沒有權限時 `collection` 為 `unavailable`、清單是空的。原檔只在使用者選中後才傳，guest 以 `photos.read` 一段段拉取，自帶流量控制。
 
+### 預覽（`preview`，版本 1）
+
+`org.idroid.host` 的 `PreviewActivity`（「iOS 預覽」）接 `ACTION_VIEW` 的圖片、影片、音訊、PDF、文字與 Office 文件，交給 iOS 的 Quick Look。
+
+| `t` | 方向 | 欄位 | 意義 |
+|---|---|---|---|
+| `preview.data` | guest → host | `id`、`offset` | body 是不在共用儲存空間的檔案的一段，依序送完才送 `preview` |
+| `preview` | guest → host | `req`、`name`、`mime`，以及 `path` 或 `id`＋`size` | 開啟預覽。`path` 是相對於 /sdcard 的路徑：host 直接開「檔案」資料夾裡的同一個檔案，可以標註並寫回；否則開 `id` 送來的內容（host 的暫存檔，不可編輯） |
+| `preview.reply` | host → guest | `req`、`error`（可省略） | 使用者關掉預覽時才回；host 無法預覽時回 `error: "unsupported"` |
+| `preview.dismiss` | guest → host | `req` | Android 端先離開（返回鍵）：收起預覽 |
+
+host 只開共用儲存空間之內的 `path`（不跟隨符號連結、不接受 `..`）。
+
 ### 相機（`camera`，版本 1）
 
 映像沒有相機。`org.idroid.host` 的 `CameraActivity` 接下 `MediaStore.ACTION_IMAGE_CAPTURE` 與 `ACTION_VIDEO_CAPTURE`，交給 host 的相機拍攝。

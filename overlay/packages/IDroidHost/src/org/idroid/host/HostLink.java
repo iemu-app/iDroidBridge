@@ -115,6 +115,30 @@ final class HostLink {
         return true;
     }
 
+    /** Sends a message and waits until it is written; false when no host is connected. */
+    boolean sendAndWait(JSONObject header, byte[] body) {
+        final Connection connection = mCurrent;
+        if (connection == null) return false;
+        final Frame frame = new Frame(header, body);
+        try {
+            return mSender.submit(() -> {
+                try {
+                    frame.write(connection.out);
+                    return true;
+                } catch (IOException e) {
+                    Log.w(TAG, "send failed: " + e.getMessage());
+                    drop(connection);
+                    return false;
+                }
+            }).get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (ExecutionException e) {
+            return false;
+        }
+    }
+
     /**
      * Sends a request and waits up to `timeoutMs` for the host's reply with
      * the same "req". A reply with "error", no host, or no reply in time
