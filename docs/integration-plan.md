@@ -92,7 +92,7 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 | release `idroid-r3`（分享面板、照片、相機、skiavk、上述修正） | ✅ | 主機服務全部通過；`/data/media/0` 由 init 掛載失敗（neverallow），改由 vold 掛載 |
 | release `idroid-r4`（vold 掛載、照片大小、`/data` 實驗用 fstab） | 🟡 | 建置中 |
 | iOS runtime framework 重新打包為 ABI 30 | ✅ | runtime API 32（`android_host_data_path`） |
-| Andarium 接受新 release、iOS 實機測試 | 🟡 | 已接受 `idroid-r6`，Mac 上以 Designed for iPad 跑通開機與主機服務連線；實機測試需要實機與簽章 |
+| Andarium 接受新 release、iOS 實機測試 | 🟡 | 已接受 `idroid-r7`（主機的 hello 在使用者解鎖後才設定鍵盤與照片），Mac 上以 Designed for iPad 跑通開機與主機服務連線；實機測試需要實機與簽章 |
 | microG | 🔵 | 原始目標之一 |
 | release 出處記錄本倉庫的版本 | ⚪ | |
 | KernelSU | ⚪ | 最後；manual hooks（UML 沒有 kprobes），模組放 overlayfs |
