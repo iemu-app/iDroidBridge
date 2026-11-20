@@ -66,13 +66,20 @@ public final class PhotosProvider extends CloudMediaProvider {
 
     /**
      * Lets MediaProvider take this provider (its allowlist is device
-     * configuration) and tells it the library may have changed.
+     * configuration) and tells it the library may have changed. Allowing the
+     * provider makes MediaProvider sync it, and a change event before that
+     * finds no collection and fails, so the event goes only to a provider
+     * already allowed.
      */
     static void libraryChanged(Context context) {
         new Thread(() -> {
             try {
-                DeviceConfig.setProperty("mediaprovider", "allowed_cloud_providers",
-                        context.getPackageName(), false);
+                String allowed = DeviceConfig.getString("mediaprovider", "allowed_cloud_providers", "");
+                if (!context.getPackageName().equals(allowed)) {
+                    DeviceConfig.setProperty("mediaprovider", "allowed_cloud_providers",
+                            context.getPackageName(), false);
+                    return;
+                }
                 Frame info = HostLink.get(context).request(Frame.header("photos.info"), null, TIMEOUT_MS);
                 MediaStore.notifyCloudMediaChangedEvent(context.getContentResolver(), AUTHORITY,
                         info.header.optString("collection", UNAVAILABLE));

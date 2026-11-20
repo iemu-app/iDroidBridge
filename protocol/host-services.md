@@ -155,7 +155,7 @@ host → guest：
 | 請求（guest → host） | 回應欄位 |
 |---|---|
 | `photos.info` | `collection`、`generation` |
-| `photos.media`：`since`（0 或省略表示全部）、`page`、`size` | `collection`、`generation`、`next`（省略表示最後一頁）、`items`：`id`、`taken`（毫秒）、`gen`、`mime`、`w`、`h`、`ms`（影片長度）、`fav` |
+| `photos.media`：`since`（0 或省略表示全部）、`page`、`size` | `collection`、`generation`、`next`（省略表示最後一頁）、`items`：`id`、`taken`（毫秒）、`gen`、`mime`、`w`、`h`、`ms`（影片長度）、`fav`、`bytes`（原檔大小，必須大於 0，否則照片選擇器會丟掉這一筆） |
 | `photos.deleted`：`since` | `collection`、`ids` |
 | `photos.preview`：`id`、`w`、`h`、`thumb` | body 是 JPEG；影片而且 `thumb` 為 false 時改回 `video: true`，guest 改開原檔 |
 | `photos.open`：`id` | `handle`、`size`、`mime`。host 先把原檔（必要時從 iCloud 下載）寫成暫存檔 |
