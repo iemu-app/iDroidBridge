@@ -8,7 +8,7 @@ guest 裡的 iDroid 主機服務（`org.idroid.host`，原始碼在 `overlay/pac
 - 同時只有一條連線。新的連線取代舊的，舊連線會被關掉。
 - 連線斷了就是斷了，host 重新連線後重新打招呼。guest 不保留任何待送的訊息。
 
-已使用的 port：5555 adbd、5556 動作感測器、5557 主機服務。
+已使用的 port：5555 adbd、5556 動作感測器、5557 主機服務、5558 AAC 編解碼器（Kernarium 的 Codec2 store）。
 
 ## 訊框
 

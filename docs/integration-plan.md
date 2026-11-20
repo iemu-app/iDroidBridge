@@ -17,7 +17,7 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 
 | 類別 | 項目 |
 |---|---|
-| 主機服務 | 圖片、影片、音訊、PDF、Office 文件交給 iOS Quick Look；通知；定位；網路狀態對齊 iOS；Share Extension（從其他 iOS app 分享進 Android） |
+| 主機服務 | 圖片、影片、音訊、PDF、Office 文件交給 iOS Quick Look；通知；定位；網路狀態對齊 iOS；Share Extension（從其他 iOS app 分享進 Android）；震動（Android 的 Vibrator HAL 交給 iOS Core Haptics） |
 | 影音 | MediaCodec 音訊走 AudioToolbox（並依授權拿掉 FDK AAC 與 H.264／HEVC 軟體編解碼器）；ClearKey 播放；全螢幕影片的 iOS 子母畫面 |
 | WebView | W1～W4（WKWebView 取代 Chromium WebView）與內建瀏覽器 |
 | Google 服務 | microG |
@@ -25,7 +25,11 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 | 產品 | 品牌：app 名稱、圖示、bundle ID |
 | 驗證 | app 寫入自己的 `Android/data`、`Android/obb`（darwinfs 以 xattr 保存 vold 設的擁有者，應該可行）；實機測試 |
 
-不做：Widevine（Google 專有、只授權給認證廠商；用別台裝置的憑證等於規避 DRM）。1.1：iphotofs。
+不做：
+- Widevine（Google 專有、只授權給認證廠商；用別台裝置的憑證等於規避 DRM）。
+- 快速啟動（記憶體快照，下次直接進桌面）：評估不可行。桌面時間點的狀態有兩塊存不下來：SurfaceFlinger、SystemUI、桌面與每個 app 的 GPU 狀態在 host 的 Vulkan／Metal 驅動裡，無法序列化；system_server、keystore 等在記憶體裡的 /data 狀態，裝過 app 以後就和硬碟對不上，硬要用會蓋掉較新的資料。能避開這兩者的快照點只剩 SurfaceFlinger 與 /data 之前，省不到開機時間的一成；改以縮短開機時間處理。
+
+1.1：iphotofs。
 
 ## 架構
 
@@ -83,6 +87,7 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 | ClearKey 播放（MediaDrm → MediaCrypto → MediaCodec） | ❓ | 1.0 必須能播。映像有 ClearKey DRM HAL；Kernarium 修過 HAL 讀不到 app 的 memfd 加密緩衝區（每次解密都失敗）的問題，但修正後沒有端到端播放的紀錄。待以 CENC 加密的測試影片在 Mac 與 iOS 上驗證 |
 | 全螢幕影片的 iOS 子母畫面 | 🔵 1.0 | 見下方「子母畫面」 |
 | 通知 | 🔵 1.0 | 本機通知交給 UNUserNotificationCenter；推播需要伺服器把 FCM 轉成 APNs |
+| 震動 | 🔵 1.0 | vendor Vibrator HAL（AIDL）經 vsock 交給 Andarium（同動作感測器的做法）；iOS 端用 Core Haptics 播時長、強度與組合效果，預設效果（點擊、雙擊、重擊）用 UIImpactFeedbackGenerator；沒有 Taptic Engine 的裝置（iPad）回報沒有震動器 |
 | 背景執行 | ⚪ | Andarium 在背景時 iOS 會暫停 guest；背景音訊與 Now Playing |
 | 文字轉語音、語音辨識、列印、生物辨識 | ⚪ | |
 
@@ -154,7 +159,7 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
    1. Quick Look（Glimpse 移除後開不了圖片）與 `Android/data` 寫入驗證
    2. 精簡預裝 app、網路狀態對齊 iOS、定位
    3. Share Extension、通知
-   4. MediaCodec 音訊、ClearKey 驗證
+   4. MediaCodec 音訊、ClearKey 驗證、震動
    5. WebView W1（sideband 也給子母畫面用）→ 子母畫面 → W2～W4 與內建瀏覽器
    6. microG
    7. 品牌、release 記錄本倉庫版本
