@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.idroid.webview"
+    android:versionCode="1"
+    android:versionName="1.0">
+
+    <application
+        android:label="iDroid WebView"
+        android:extractNativeLibs="false"
+        android:hasCode="true">
+        <!-- WebViewFactory refuses a provider without its native library. -->
+        <meta-data
+            android:name="com.android.webview.WebViewLibrary"
+            android:value="libidroidwebview.so" />
+    </application>
+</manifest>

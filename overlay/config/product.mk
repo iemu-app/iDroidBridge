@@ -7,6 +7,7 @@ PRODUCT_PACKAGES += \
     IDroidFrameworkOverlay \
     IDroidMediaProviderOverlay \
     IDroidHost \
+    IDroidWebView \
     privapp_allowlist_org.idroid.host.xml
 
 # The revision of the iDroid repository the image was built from

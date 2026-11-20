@@ -246,3 +246,25 @@ host → guest：`photos.reply`（同一個 `req`）：
 guest 把結果寫到呼叫者的 `EXTRA_OUTPUT`；照片沒有 `EXTRA_OUTPUT` 時以縮圖回傳（`data`）。
 
 guest → host：`{"t": "camera.dismiss", "req": 1}`，Android 端在 host 回應前先離開了（按返回鍵或呼叫者結束），host 收起相機。
+
+### WebView（`webview`，版本 1）
+
+Android 的 WebView 由裝置的 web view 顯示（`docs/webview.md`）。WebView provider（`org.idroid.webview`）在每個 app 的程序裡，經 `org.idroid.host` 的 ContentProvider `org.idroid.host.webview`（`WebViewRelay`）轉達；`id` 同時是 WebView 的 display-layer 區域 id（從 0x10000 起），只有建立它的 app（uid）能操作它。host 的回報由 `WebViewRelay` 經 app 建立 WebView 時給的 `Messenger` 送回 app 的主執行緒。
+
+| `t` | 方向 | 欄位 | 意義 |
+|---|---|---|---|
+| `webview.create` | guest → host | `id`、`uid` | 建立 web view；同一個 `uid` 的 web view 共用一份 cookie 與儲存空間 |
+| `webview.destroy` | guest → host | `id` | WebView 銷毀，或 app 的程序結束 |
+| `webview.load` | guest → host | `id`、`url`、`headers` | `loadUrl` |
+| `webview.html` | guest → host | `id`、可省略的 `base`；body 是 UTF-8 的頁面 | `loadData`、`loadDataWithBaseURL` |
+| `webview.navigate` | guest → host | `id`、`action`：`back`、`forward`、`reload`、`stop` | |
+| `webview.eval` | guest → host | `id`、`req`；body 是腳本 | `evaluateJavascript`，以 `webview.result` 回答 |
+| `webview.settings` | guest → host | `id`、`js`、可省略的 `ua` | JavaScript 開關與 app 設的 user agent |
+| `webview.decided` | guest → host | `req`、`override` | app 對 `webview.decide` 的回答：`override` 為 true 時 web view 不前往 |
+| `webview.state` | host → guest | `id`、`url`、`title`、`progress`（0–100）、`back`、`forward`、`loading` | 頁面狀態有變時送出，供 getter 與 `WebChromeClient` 的標題、進度 |
+| `webview.page` | host → guest | `id`、`finished`、`url` | 主框架開始或完成載入（`onPageStarted`、`onPageFinished`） |
+| `webview.result` | host → guest | `req`、可省略的 `failed`；body 是結果的 JSON | 腳本拋出例外或結果無法以 JSON 表示時是 `null` |
+| `webview.error` | host → guest | `id`、`url`、`code`（`WebViewClient.ERROR_*`）、`description` | 主框架載入失敗（`onReceivedError`） |
+| `webview.decide` | host → guest | `id`、`req`、`url`、`gesture`、`redirect` | 頁面要前往 `url`（主框架、不是 app 自己載入、不是上一頁／下一頁／重新整理）：app 的 `shouldOverrideUrlLoading`；host 最多等 5 秒，沒有回答就前往 |
+
+host 重新連上時，guest 為每個還在的 WebView 再送一次 `webview.create`，provider 重送設定並重新載入目前的網址。

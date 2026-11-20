@@ -119,7 +119,7 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 | 階段 | 狀態 | 內容 |
 |---|---|---|
 | W1 原生 layer | ✅ Mac／Simulator | drm_hwcomposer 把帶 KHOL id 的 sideband 層挖成透明洞、每幀經 virtio-gpu 私有 context 把位置送給 host；host 保留 alpha、在同一個 Core Animation 交易裡把 app 的 view 放在洞下、洞內的觸控交給該 view（runtime API 33）。Simulator 上以測試 app 確認：捲動時對齊、標題列與對話框（含變暗層）蓋在上面、洞內觸控給 iOS view、洞上的 Android 按鈕仍可按、離開 app 後移除；實機的 Metal 直接呈現路徑待測 |
-| W2 最小 provider | 🔵 1.0 | 載入、導覽、JS、基本設定與回呼 |
+| W2 最小 provider | 🟡 | `org.idroid.webview` 實作 WebViewFactoryProvider／WebViewProvider，經 IDroidHost 的 `WebViewRelay` 與主機服務 `webview` 交給 Andarium 的 `GuestWebViews`（每個 app 一份 WKWebsiteDataStore）；載入、HTML、上一頁／下一頁、`evaluateJavascript`、JavaScript 與 user agent 設定、`onPageStarted`／`onPageFinished`／`onReceivedError`／`shouldOverrideUrlLoading`、標題與進度；JS 對話框用 iOS 的 alert。待 release 與 Simulator 驗證 |
 | W3 完整 API | 🔵 1.0 | JS interface、Cookie、檔案選擇、下載、權限 |
 | W4 收尾 | 🔵 1.0 | 拿掉 Chromium WebView；Custom Tabs、OAuth 改走 iOS |
 

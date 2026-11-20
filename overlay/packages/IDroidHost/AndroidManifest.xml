@@ -36,6 +36,7 @@
         android:persistent="true"
         android:directBootAware="true"
         android:allowBackup="false"
+        android:forceQueryable="true"
         android:hasCode="true">
 
         <activity
@@ -168,6 +169,12 @@
             android:authorities="org.idroid.host.clipboard"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <!-- The WebView provider in every application calls it; it checks the caller. -->
+        <provider
+            android:name=".WebViewRelay"
+            android:authorities="org.idroid.host.webview"
+            android:exported="true" />
 
         <provider
             android:name=".PhotosProvider"

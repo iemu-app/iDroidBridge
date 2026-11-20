@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// Android's WebView, shown with the device's own web views: WebViewFactory
+// loads the provider from this package (config_webview_packages.xml lists it
+// first), and each WebView is a region of the guest's screen the host fills.
+android_app {
+    name: "IDroidWebView",
+    srcs: ["src/**/*.java"],
+    manifest: "AndroidManifest.xml",
+    platform_apis: true,
+    certificate: "platform",
+    system_ext_specific: true,
+    jni_libs: ["libidroidwebview"],
+    use_embedded_native_libs: true,
+    optimize: {
+        enabled: false,
+    },
+}
+
+// Sets a WebView's sideband stream, which names its region, and stands as the
+// package's WebViewLibrary, which WebViewFactory loads before the provider.
+cc_library_shared {
+    name: "libidroidwebview",
+    srcs: ["jni/sideband.c"],
+    sdk_version: "current",
+    shared_libs: [
+        "libandroid",
+        "liblog",
+    ],
+    include_dirs: [
+        "frameworks/native/libs/arect/include",
+        "frameworks/native/libs/nativebase/include",
+        "frameworks/native/libs/nativewindow/include",
+        "system/core/libcutils/include",
+        "system/core/libsystem/include",
+    ],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+}

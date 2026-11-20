@@ -51,7 +51,7 @@ final class HostLink {
     static final String TAG = "IDroidHost";
     static final int PORT = 5557;
     static final int VERSION = 1;
-    private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "share.receive", "config", "share", "sharesheet", "ime", "open", "media", "photos", "camera"};
+    private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "share.receive", "config", "share", "sharesheet", "ime", "open", "media", "photos", "camera", "webview"};
 
     private static HostLink sInstance;
 
@@ -275,6 +275,7 @@ final class HostLink {
                     if (offered.contains("location")) LocationBridge.get().requestChanged();
                     if (offered.contains("notifications")) NotificationBridge.hostConnected();
                     if (offered.contains("share.receive")) mShares.hostConnected();
+                    if (offered.contains("webview")) WebViewRelay.hostConnected(this);
                     // The host connects early in the boot, before the user's storage
                     // (preferences, MediaProvider) is there.
                     whenUnlocked(() -> {
@@ -327,6 +328,7 @@ final class HostLink {
                     break;
                 default:
                     if (frame.type().startsWith("ime.")) HostKeyboard.apply(frame);
+                    else if (frame.type().startsWith("webview.")) WebViewRelay.deliver(this, frame);
                     break;
             }
         } catch (JSONException | RuntimeException e) {
