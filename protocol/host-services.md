@@ -266,5 +266,13 @@ Android 的 WebView 由裝置的 web view 顯示（`docs/webview.md`）。WebVie
 | `webview.result` | host → guest | `req`、可省略的 `failed`；body 是結果的 JSON | 腳本拋出例外或結果無法以 JSON 表示時是 `null` |
 | `webview.error` | host → guest | `id`、`url`、`code`（`WebViewClient.ERROR_*`）、`description` | 主框架載入失敗（`onReceivedError`） |
 | `webview.decide` | host → guest | `id`、`req`、`url`、`gesture`、`redirect` | 頁面要前往 `url`（主框架、不是 app 自己載入、不是上一頁／下一頁／重新整理）：app 的 `shouldOverrideUrlLoading`；host 最多等 5 秒，沒有回答就前往 |
+| `webview.interfaces` | guest → host | `id`、`interfaces`（物件名 → 方法名陣列） | `addJavascriptInterface` 的物件（API 17 起只列標了 `@JavascriptInterface` 的方法）；host 在每個文件開始時為每個物件建立同名的 JS 物件 |
+| `webview.invoke` | host → guest | `id`、`req`、`object`、`method`；body 是參數的 JSON 陣列 | 頁面呼叫了物件的方法：JS 端以帶標記的 `prompt` 同步等待，guest 在 JavaBridge 執行緒上依名稱與參數個數呼叫 |
+| `webview.invoked` | guest → host | `req`、可省略的 `undefined`；body 是回傳值的 JSON | 字串、數字、布林原樣，其他為 `null`；`void` 或失敗時是 `undefined`。host 最多等 30 秒 |
+| `webview.download` | host → guest | `id`、`url`、`mime`、`length`、可省略的 `disposition` | web view 顯示不了，或伺服器標成附件的回應：交給 app 的 `DownloadListener` |
+| `webview.cookies.watch` | guest → host | `uid` | 之後送來這個 app 的所有 cookie，並在變動時再送 |
+| `webview.cookies` | host → guest | `uid`、`cookies`：`name`、`value`、`domain`（開頭有點表示含子網域）、`path`、`secure`、`httpOnly`、`expires`（毫秒，0 表示 session） | guest 保留一份，`CookieManager.getCookie` 同步讀它 |
+| `webview.cookie.set` | guest → host | `uid`、`url`、`value`（Set-Cookie 的值） | `CookieManager.setCookie` |
+| `webview.cookies.remove` | guest → host | `uid`、`session` | `removeAllCookies`；`session` 為 true 時只移除沒有期限的 |
 
-host 重新連上時，guest 為每個還在的 WebView 再送一次 `webview.create`，provider 重送設定並重新載入目前的網址。
+host 重新連上時，guest 為每個還在的 WebView 再送一次 `webview.create`，provider 重送設定、JS 物件並重新載入目前的網址，`WebViewRelay` 也重新要求 cookie。

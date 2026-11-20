@@ -28,7 +28,7 @@ public final class Factory implements WebViewFactoryProvider {
             + "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1";
 
     private final WebViewDelegate mDelegate;
-    private final CookieManager mCookies = new BaseCookieManager();
+    private final CookieManager mCookies;
     private final GeolocationPermissions mGeolocation = new GeolocationPermissions();
     private final WebStorage mStorage = new WebStorage();
     private final TracingController mTracing = new BaseTracingController();
@@ -85,6 +85,7 @@ public final class Factory implements WebViewFactoryProvider {
 
     public Factory(WebViewDelegate delegate) {
         mDelegate = delegate;
+        mCookies = new Cookies(delegate);
     }
 
     @Override

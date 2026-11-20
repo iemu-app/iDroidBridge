@@ -13,12 +13,17 @@ import android.os.Messenger;
 import android.os.RemoteException;
 import android.util.Log;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -41,6 +46,8 @@ public final class WebViewRelay extends ContentProvider {
     static final int DECIDE = 5;
     /** The host came back without the views: the application makes its view again. */
     static final int RECONNECTED = 6;
+    static final int INVOKE = 7;
+    static final int DOWNLOAD = 8;
 
     /** Region ids of WebViews, above those test applications use. */
     private static final AtomicInteger sNextId = new AtomicInteger(0x10000);
@@ -61,6 +68,10 @@ public final class WebViewRelay extends ContentProvider {
     private static final Map<Integer, View> sViews = new ConcurrentHashMap<>();
     /** The host's number of an `eval` request: its view and the application's number. */
     private static final Map<Integer, int[]> sRequests = new ConcurrentHashMap<>();
+    /** Each application's cookies as the host last sent them, by Linux user. */
+    private static final Map<Integer, JSONArray> sCookies = new ConcurrentHashMap<>();
+    /** The first copy of an application's cookies, until it arrives. */
+    private static final Map<Integer, CountDownLatch> sCookiesArriving = new ConcurrentHashMap<>();
 
     @Override
     public boolean onCreate() {
@@ -89,6 +100,26 @@ public final class WebViewRelay extends ContentProvider {
                     out.putInt("id", id);
                     return out;
                 }
+                case "getcookie":
+                    out.putString("cookie", cookieHeader(cookies(link, uid), in.getString("url", "")));
+                    return out;
+                case "hascookies":
+                    out.putBoolean("has", cookies(link, uid).length() > 0);
+                    return out;
+                case "setcookie":
+                    if (!link.send(Frame.header("webview.cookie.set").put("uid", uid)
+                            .put("url", in.getString("url", "")).put("value", in.getString("value", "")), null)) {
+                        return null;
+                    }
+                    watchCookies(link, uid);
+                    return out;
+                case "removecookies":
+                    if (!link.send(Frame.header("webview.cookies.remove").put("uid", uid)
+                            .put("session", in.getBoolean("session")), null)) {
+                        return null;
+                    }
+                    watchCookies(link, uid);
+                    return out;
                 default:
                     break;
             }
@@ -132,6 +163,17 @@ public final class WebViewRelay extends ContentProvider {
                     String agent = in.getString("ua");
                     if (agent != null) header.put("ua", agent);
                     link.send(header, null);
+                    break;
+                }
+                case "interfaces":
+                    link.send(Frame.header("webview.interfaces").put("id", id)
+                            .put("interfaces", new JSONObject(in.getString("interfaces", "{}"))), null);
+                    break;
+                case "invoked": {
+                    JSONObject header = Frame.header("webview.invoked").put("req", in.getInt("req"));
+                    String result = in.getString("result");
+                    if (result == null) header.put("undefined", true);
+                    link.send(header, result == null ? null : result.getBytes(StandardCharsets.UTF_8));
                     break;
                 }
                 case "decided":
@@ -200,6 +242,30 @@ public final class WebViewRelay extends ContentProvider {
                 data.putInt("code", header.optInt("code", -1));
                 data.putString("description", header.optString("description"));
                 break;
+            case "webview.invoke":
+                what = INVOKE;
+                id = header.optInt("id", -1);
+                data.putInt("req", header.optInt("req"));
+                data.putString("object", header.optString("object"));
+                data.putString("method", header.optString("method"));
+                data.putString("args", new String(frame.body, StandardCharsets.UTF_8));
+                break;
+            case "webview.download":
+                what = DOWNLOAD;
+                id = header.optInt("id", -1);
+                data.putString("url", header.optString("url"));
+                data.putString("mime", header.optString("mime"));
+                data.putLong("length", header.optLong("length", -1));
+                if (header.has("disposition")) data.putString("disposition", header.optString("disposition"));
+                break;
+            case "webview.cookies": {
+                int uid = header.optInt("uid", -1);
+                JSONArray cookies = header.optJSONArray("cookies");
+                sCookies.put(uid, cookies == null ? new JSONArray() : cookies);
+                CountDownLatch arriving = sCookiesArriving.remove(uid);
+                if (arriving != null) arriving.countDown();
+                return;
+            }
             case "webview.decide":
                 what = DECIDE;
                 id = header.optInt("id", -1);
@@ -216,8 +282,67 @@ public final class WebViewRelay extends ContentProvider {
         send(link, id, view, what, data);
     }
 
+    /** The host sends an application's cookies from now on; false without a host. */
+    private static boolean watchCookies(HostLink link, int uid) {
+        if (sCookies.containsKey(uid) || sCookiesArriving.containsKey(uid)) return true;
+        sCookiesArriving.put(uid, new CountDownLatch(1));
+        try {
+            return link.send(Frame.header("webview.cookies.watch").put("uid", uid), null);
+        } catch (JSONException e) {
+            return false;
+        }
+    }
+
+    /** An application's cookies, waiting a moment for the first copy. */
+    private static JSONArray cookies(HostLink link, int uid) {
+        if (!link.offers("webview")) return new JSONArray();
+        watchCookies(link, uid);
+        CountDownLatch arriving = sCookiesArriving.get(uid);
+        if (arriving != null) {
+            try {
+                arriving.await(1, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        JSONArray cookies = sCookies.get(uid);
+        return cookies == null ? new JSONArray() : cookies;
+    }
+
+    /** The Cookie header a request for `url` carries, as CookieManager.getCookie answers; null for none. */
+    static String cookieHeader(JSONArray cookies, String url) {
+        Uri target = Uri.parse(url);
+        String host = target.getHost();
+        if (host == null) return null;
+        host = host.toLowerCase(java.util.Locale.ROOT);
+        String path = target.getPath() == null || target.getPath().isEmpty() ? "/" : target.getPath();
+        boolean secure = "https".equalsIgnoreCase(target.getScheme()) || "wss".equalsIgnoreCase(target.getScheme());
+        long now = System.currentTimeMillis();
+        List<String> pairs = new ArrayList<>();
+        for (int i = 0; i < cookies.length(); i++) {
+            JSONObject cookie = cookies.optJSONObject(i);
+            if (cookie == null) continue;
+            String domain = cookie.optString("domain").toLowerCase(java.util.Locale.ROOT);
+            boolean domainMatches = domain.startsWith(".")
+                    ? host.equals(domain.substring(1)) || host.endsWith(domain)
+                    : host.equals(domain);
+            String cookiePath = cookie.optString("path", "/");
+            boolean pathMatches = path.equals(cookiePath) || (path.startsWith(cookiePath)
+                    && (cookiePath.endsWith("/") || path.charAt(cookiePath.length()) == '/'));
+            long expires = cookie.optLong("expires");
+            if (!domainMatches || !pathMatches || (cookie.optBoolean("secure") && !secure)
+                    || (expires > 0 && expires <= now)) continue;
+            pairs.add(cookie.optString("name") + "=" + cookie.optString("value"));
+        }
+        return pairs.isEmpty() ? null : String.join("; ", pairs);
+    }
+
     /** A new host has none of the views: each application makes its view again. */
     static void hostConnected(HostLink link) {
+        for (Integer uid : new ArrayList<>(sCookies.keySet())) {
+            sCookies.remove(uid);
+            watchCookies(link, uid);
+        }
         for (Map.Entry<Integer, View> entry : sViews.entrySet()) {
             View view = entry.getValue();
             try {

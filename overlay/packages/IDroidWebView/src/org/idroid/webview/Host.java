@@ -21,6 +21,8 @@ final class Host {
     static final int ERROR = 4;
     static final int DECIDE = 5;
     static final int RECONNECTED = 6;
+    static final int INVOKE = 7;
+    static final int DOWNLOAD = 8;
 
     private Host() {}
 

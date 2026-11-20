@@ -15,6 +15,7 @@ import android.net.Uri;
 import android.net.http.SslCertificate;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
@@ -36,6 +37,7 @@ import android.view.accessibility.AccessibilityNodeProvider;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.webkit.DownloadListener;
+import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebBackForwardList;
 import android.webkit.WebChromeClient;
@@ -49,10 +51,18 @@ import android.webkit.WebViewRenderProcess;
 import android.webkit.WebViewRenderProcessClient;
 import android.widget.AbsoluteLayout;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.BufferedWriter;
 import java.io.File;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Executor;
 
 /**
@@ -80,6 +90,11 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     private SurfaceView mSurface;
     private WebViewClient mClient;
     private WebChromeClient mChrome;
+    private DownloadListener mDownloads;
+    /** The objects the page's scripts reach (addJavascriptInterface), by name. */
+    private final Map<String, Object> mInterfaces = new HashMap<>();
+    /** Android calls an application's objects on a thread of their own. */
+    private static Handler sBridge;
 
     // The page as last reported.
     private String mUrl;
@@ -102,11 +117,13 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
         Bundle extras = new Bundle();
         extras.putParcelable("messenger", mMessenger);
         Bundle made = Host.call(mContext, "create", extras);
+        if (javaScriptInterfaces != null) mInterfaces.putAll(javaScriptInterfaces);
         if (made == null) {
             Log.w(Host.TAG, "no host for a WebView: it shows nothing");
         } else {
             mId = made.getInt("id", -1);
             sendSettings();
+            sendInterfaces();
         }
         mSurface = new SurfaceView(mContext);
         mSurface.getHolder().addCallback(new SurfaceHolder.Callback() {
@@ -135,6 +152,64 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
         String agent = mSettings.userAgentOverride();
         if (agent != null) extras.putString("ua", agent);
         call("settings", extras);
+    }
+
+    /** Whether the page may call `method`: Android asks applications for an annotation since API 17. */
+    private boolean callable(Method method) {
+        if (method.getDeclaringClass() == Object.class) return false;
+        return mContext.getApplicationInfo().targetSdkVersion < 17
+                || method.isAnnotationPresent(JavascriptInterface.class);
+    }
+
+    private void sendInterfaces() {
+        JSONObject interfaces = new JSONObject();
+        try {
+            for (Map.Entry<String, Object> entry : mInterfaces.entrySet()) {
+                Set<String> names = new LinkedHashSet<>();
+                for (Method method : entry.getValue().getClass().getMethods()) {
+                    if (callable(method)) names.add(method.getName());
+                }
+                interfaces.put(entry.getKey(), new JSONArray(names));
+            }
+        } catch (JSONException e) {
+            return;
+        }
+        Bundle extras = new Bundle();
+        extras.putString("interfaces", interfaces.toString());
+        call("interfaces", extras);
+    }
+
+    /** A page's call of one of the objects, on the bridge thread; its result goes back as JSON. */
+    private void invoke(int request, String object, String name, String arguments) {
+        Object target = mInterfaces.get(object);
+        String result = null;
+        if (target != null) {
+            try {
+                JSONArray values = new JSONArray(arguments);
+                for (Method method : target.getClass().getMethods()) {
+                    if (!method.getName().equals(name) || method.getParameterCount() != values.length()
+                            || !callable(method)) continue;
+                    Object returned = method.invoke(target, Bridge.arguments(method.getParameterTypes(), values));
+                    result = method.getReturnType() == void.class ? null : Bridge.json(returned);
+                    break;
+                }
+            } catch (ReflectiveOperationException | JSONException | RuntimeException e) {
+                Log.w(Host.TAG, "a page's call of " + object + "." + name + ": " + e);
+            }
+        }
+        Bundle extras = new Bundle();
+        extras.putInt("req", request);
+        if (result != null) extras.putString("result", result);
+        call("invoked", extras);
+    }
+
+    private static synchronized Handler bridge() {
+        if (sBridge == null) {
+            HandlerThread thread = new HandlerThread("JavaBridge");
+            thread.start();
+            sBridge = new Handler(thread.getLooper());
+        }
+        return sBridge;
     }
 
     private void navigate(String action) {
@@ -410,10 +485,16 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     @Override public WebViewRenderProcess getWebViewRenderProcess() { return null; }
     @Override public void setWebViewRenderProcessClient(Executor executor, WebViewRenderProcessClient client) {}
     @Override public WebViewRenderProcessClient getWebViewRenderProcessClient() { return null; }
-    @Override public void setDownloadListener(DownloadListener listener) {}
+    @Override public void setDownloadListener(DownloadListener listener) { mDownloads = listener; }
     @Override public void setPictureListener(WebView.PictureListener listener) {}
-    @Override public void addJavascriptInterface(Object obj, String interfaceName) {}
-    @Override public void removeJavascriptInterface(String interfaceName) {}
+    @Override public void addJavascriptInterface(Object obj, String interfaceName) {
+        if (obj == null || interfaceName == null) return;
+        mInterfaces.put(interfaceName, obj);
+        sendInterfaces();
+    }
+    @Override public void removeJavascriptInterface(String interfaceName) {
+        if (mInterfaces.remove(interfaceName) != null) sendInterfaces();
+    }
     @Override public void postMessageToMainFrame(WebMessage message, Uri targetOrigin) {}
     @Override public void setMapTrackballToArrowKeys(boolean setMap) {}
     @Override public void flingScroll(int vx, int vy) {}
@@ -500,7 +581,22 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
             }
             case Host.RECONNECTED:
                 sendSettings();
+                sendInterfaces();
                 if (mUrl != null && !mUrl.isEmpty()) loadUrl(mUrl);
+                break;
+            case Host.INVOKE: {
+                int request = data.getInt("req");
+                String object = data.getString("object");
+                String name = data.getString("method");
+                String arguments = data.getString("args", "[]");
+                bridge().post(() -> invoke(request, object, name, arguments));
+                break;
+            }
+            case Host.DOWNLOAD:
+                if (mDownloads != null) {
+                    mDownloads.onDownloadStart(data.getString("url"), mSettings.getUserAgentString(),
+                            data.getString("disposition"), data.getString("mime"), data.getLong("length", -1));
+                }
                 break;
             default:
                 return false;
