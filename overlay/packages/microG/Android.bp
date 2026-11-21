@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// microG Services and its Companion as microG publishes them: their own
+// signer is the one LineageOS lets present Google's certificate (Kernarium
+// route p0007), so the APKs go in unchanged. tools/apply.sh puts them here,
+// checked against prebuilts.lock, with the Services' native libraries
+// extracted beside them.
+android_app_import {
+    name: "GmsCore",
+    apk: "com.google.android.gms.apk",
+    // As signed: the dex and libraries stay compressed in the APK.
+    preprocessed: true,
+    skip_preprocessed_apk_checks: true,
+    privileged: true,
+    system_ext_specific: true,
+    uses_libs: ["com.android.location.provider"],
+    optional_uses_libs: [
+        "org.apache.http.legacy",
+        "androidx.window.extensions",
+        "androidx.window.sidecar",
+    ],
+    required: [
+        "GmsCoreLibraries",
+        "privapp_allowlist_microg.xml",
+        "sysconfig_microg.xml",
+    ],
+}
+
+// A bundled application's libraries are never extracted on the device, so
+// the image carries them where the package manager looks: the app's own
+// lib/<ISA> directory.
+prebuilt_priv_app {
+    name: "GmsCoreLibraries",
+    srcs: [
+        "lib/arm64/libc++_shared.so",
+        "lib/arm64/libconscrypt_gmscore_jni.so",
+        "lib/arm64/libcronet.102.0.5005.125.so",
+        "lib/arm64/libimage_processing_util_jni.so",
+        "lib/arm64/libmapbox-gl.so",
+        "lib/arm64/libopencv_java4.so",
+        "lib/arm/libc++_shared.so",
+        "lib/arm/libconscrypt_gmscore_jni.so",
+        "lib/arm/libcronet.102.0.5005.125.so",
+        "lib/arm/libimage_processing_util_jni.so",
+        "lib/arm/libmapbox-gl.so",
+        "lib/arm/libopencv_java4.so",
+    ],
+    dsts: [
+        "GmsCore/lib/arm64/libc++_shared.so",
+        "GmsCore/lib/arm64/libconscrypt_gmscore_jni.so",
+        "GmsCore/lib/arm64/libcronet.102.0.5005.125.so",
+        "GmsCore/lib/arm64/libimage_processing_util_jni.so",
+        "GmsCore/lib/arm64/libmapbox-gl.so",
+        "GmsCore/lib/arm64/libopencv_java4.so",
+        "GmsCore/lib/arm/libc++_shared.so",
+        "GmsCore/lib/arm/libconscrypt_gmscore_jni.so",
+        "GmsCore/lib/arm/libcronet.102.0.5005.125.so",
+        "GmsCore/lib/arm/libimage_processing_util_jni.so",
+        "GmsCore/lib/arm/libmapbox-gl.so",
+        "GmsCore/lib/arm/libopencv_java4.so",
+    ],
+    system_ext_specific: true,
+}
+
+android_app_import {
+    name: "MicrogCompanion",
+    apk: "com.android.vending.apk",
+    preprocessed: true,
+    skip_preprocessed_apk_checks: true,
+    privileged: true,
+    system_ext_specific: true,
+    optional_uses_libs: [
+        "androidx.window.extensions",
+        "androidx.window.sidecar",
+    ],
+}
+
+prebuilt_etc {
+    name: "privapp_allowlist_microg.xml",
+    src: "privapp_allowlist_microg.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}
+
+prebuilt_etc {
+    name: "sysconfig_microg.xml",
+    src: "sysconfig_microg.xml",
+    sub_dir: "sysconfig",
+    system_ext_specific: true,
+}

@@ -8,6 +8,8 @@ set -euo pipefail
 
 REPO_ROOT=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 AOSP_SOURCE=
+# Prebuilt applications the repository names by digest and does not hold.
+PREBUILTS=$(dirname -- "$REPO_ROOT")/prebuilts
 
 fail() { printf 'apply: %s\n' "$*" >&2; exit 1; }
 
@@ -18,7 +20,10 @@ Usage: tools/apply.sh --aosp-source ABSOLUTE_PATH
 Applies patches/<name>/ (the project path is in its "project" file, the order
 in its "series" file) with git am, skipping a series whose last patch is
 already in the project's history, then synchronizes overlay/ to
-vendor/idroid exactly.
+vendor/idroid exactly. Each overlay package's prebuilts.lock names the APKs
+it takes from the prebuilts directory (--prebuilts, by default "prebuilts"
+beside this repository) by SHA-256; they are checked and copied in, with
+their arm64 and arm native libraries extracted under lib/.
 EOF
 }
 
@@ -27,6 +32,11 @@ while [ "$#" -gt 0 ]; do
 	--aosp-source)
 		[ "$#" -ge 2 ] || fail "--aosp-source requires a path"
 		AOSP_SOURCE=$2
+		shift 2
+		;;
+	--prebuilts)
+		[ "$#" -ge 2 ] || fail "--prebuilts requires a path"
+		PREBUILTS=$2
 		shift 2
 		;;
 	-h|--help) usage; exit 0 ;;
@@ -69,6 +79,26 @@ python3 "$REPO_ROOT/tools/check-privapp-allowlist.py" --aosp-source "$AOSP_SOURC
 mkdir -p "$AOSP_SOURCE/vendor/idroid"
 rsync -a --delete --checksum --exclude README.md \
 	"$REPO_ROOT/overlay/" "$AOSP_SOURCE/vendor/idroid/"
+for lock in "$REPO_ROOT"/overlay/packages/*/prebuilts.lock; do
+	[ -f "$lock" ] || continue
+	package=$(basename "$(dirname "$lock")")
+	target="$AOSP_SOURCE/vendor/idroid/packages/$package"
+	grep -v '^[[:space:]]*\(#\|$\)' "$lock" | while read -r file digest name; do
+		source="$PREBUILTS/$file"
+		[ -f "$source" ] || fail "$package: $source is missing"
+		actual=$(sha256sum "$source" | cut -d' ' -f1)
+		[ "$actual" = "$digest" ] || fail "$package: $file has SHA-256 $actual, not $digest"
+		cp "$source" "$target/$name"
+		for abi in arm64-v8a:arm64 armeabi-v7a:arm; do
+			if unzip -Z1 "$source" "lib/${abi%%:*}/*.so" >/dev/null 2>&1; then
+				mkdir -p "$target/lib/${abi##*:}"
+				unzip -q -o -j "$source" "lib/${abi%%:*}/*.so" -d "$target/lib/${abi##*:}"
+			fi
+		done
+	done
+	printf 'apply: %s prebuilts checked and staged\n' "$package"
+done
+
 # The image names the revision of this repository it was built from, the
 # companion of the release's own provenance, for the source it corresponds to.
 revision=$(git -C "$REPO_ROOT" rev-parse HEAD)

@@ -8,6 +8,8 @@ PRODUCT_PACKAGES += \
     IDroidMediaProviderOverlay \
     IDroidHost \
     IDroidWebView \
+    GmsCore \
+    MicrogCompanion \
     privapp_allowlist_org.idroid.host.xml
 
 # The revision of the iDroid repository the image was built from

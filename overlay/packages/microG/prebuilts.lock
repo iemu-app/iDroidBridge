@@ -1,0 +1,6 @@
+# microG v0.3.18.252432, as microG publishes it: the file tools/apply.sh
+# expects in the prebuilts directory, its SHA-256, and the name it takes here.
+# Both are signed by microG's key (certificate SHA-256 9bd06727e62796c0130eb6dab39b73157451582cbd138e86c468acc395d14165),
+# the signer LineageOS trusts with Google's certificate.
+microg/com.google.android.gms-252432036.apk 1094fa60ace2367ac52bd08d1bd4f33fa8144ba930e355121b28234b8ebbf382 com.google.android.gms.apk
+microg/com.android.vending-84022636.apk 3f1bde2f72bca746fbb53b61a32c2a85fcb026f886ee96d6fe9a05de9a6c6d5b com.android.vending.apk

@@ -37,6 +37,10 @@ def check(packages, framework_manifest):
     privileged = privileged_permissions(framework_manifest)
     problems = []
     for app in privileged_apps(packages):
+        # A prebuilt package's allowlist is written from its APK, whose
+        # compiled manifest this check does not read.
+        if not (app / "AndroidManifest.xml").exists():
+            continue
         manifest = ET.parse(app / "AndroidManifest.xml").getroot()
         package = manifest.get("package")
         asked = {e.get(ANDROID + "name") for e in manifest.iter("uses-permission")}
