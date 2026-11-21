@@ -5,3 +5,7 @@
 *.jks
 *.keystore
 .DS_Store
+# The kconfig tools tools/menuconfig.sh builds, and menuconfig's backup.
+/.build/
+/config/*.old
+__pycache__/

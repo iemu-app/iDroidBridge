@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# What each option of Kconfig puts in the image. tools/idroid-config.py reads
+# this file with config/idroid.config (docs/build-config.md). An option that
+# puts nothing in the image itself (ROOT_NONE, PLAY_SERVICES_NONE) has no
+# entry. The fields, all optional:
+#
+#   overlay    directories under overlay/ that reach the image only with the
+#              option; without it they stay out of vendor/idroid, so their
+#              prebuilts need not exist
+#   priv_apps  privileged applications it preloads (privileged: true in their
+#              Android.bp), such as Play services
+#   apps       ordinary applications it preloads
+#   packages   other modules for PRODUCT_PACKAGES
+#   kernel     lines the kernel artifact's configuration must have; the
+#              symbols set to y here must be off when the option is not chosen
+#
+# Every preloaded application, privileged or ordinary, is compiled ahead of
+# time in full (PRODUCT_DEXPREOPT_SPEED_APPS): the guest runs without a JIT.
+
+[option.ROOT_KERNELSU]
+kernel = [
+    "CONFIG_KSU=y",
+    "CONFIG_KSU_MANUAL_HOOK=y",
+    "# CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK is not set",
+    "# CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK is not set",
+    "CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK=y",
+]
+
+[option.KERNELSU_KERNEL_AND_MANAGER]
+overlay = ["packages/KernelSU"]
+apps = ["KernelSUManager"]
+
+[option.PLAY_SERVICES_MICROG]
+overlay = ["packages/microG"]
+priv_apps = ["GmsCore", "MicrogCompanion"]
+
+[option.PRELOAD_DUCKDUCKGO]
+overlay = ["packages/DuckDuckGo"]
+apps = ["DuckDuckGo"]
+
+[option.PRELOAD_DEVICECHECKER]
+overlay = ["packages/DeviceChecker"]
+apps = ["DeviceChecker"]

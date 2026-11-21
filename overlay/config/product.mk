@@ -8,9 +8,12 @@ PRODUCT_PACKAGES += \
     IDroidMediaProviderOverlay \
     IDroidHost \
     IDroidWebView \
-    GmsCore \
-    MicrogCompanion \
     privapp_allowlist_org.idroid.host.xml
+
+# What config/idroid.config chooses: Play services, root's manager and the
+# preloaded applications, which are compiled ahead of time in full
+# (tools/idroid-config.py writes this file; docs/build-config.md).
+include vendor/idroid/config/options.mk
 
 # The revision of the iDroid repository the image was built from
 # (tools/apply.sh writes it).

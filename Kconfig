@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# What goes into an iDroid image, chosen at build time with tools/menuconfig.sh
+# (the Linux kernel's menuconfig) and kept in config/idroid.config. What each
+# option puts in the image is in config/options.toml; tools/idroid-config.py
+# checks the two together and writes the build's part. docs/build-config.md
+# says how to add an option.
+
+mainmenu "iDroid build configuration"
+
+menu "Root"
+
+choice
+	prompt "Root"
+	default ROOT_NONE
+	help
+	  Root access in the guest. At most one root solution: each changes the
+	  kernel, and they would fight over the same hooks.
+
+config ROOT_NONE
+	bool "None"
+	help
+	  No root. The kernel must not carry any root solution.
+
+config ROOT_KERNELSU
+	bool "KernelSU (ReSukiSU, manual hooks)"
+	help
+	  KernelSU built into the kernel with manual hooks (User-Mode Linux has
+	  no kprobes). The kernel artifact must be built with the KernelSU
+	  topic; see docs/kernelsu.md.
+
+endchoice
+
+choice
+	prompt "KernelSU parts"
+	depends on ROOT_KERNELSU
+	default KERNELSU_KERNEL_AND_MANAGER
+	help
+	  Whether the image also preloads the KernelSU manager, an ordinary
+	  application that grants root and installs modules.
+
+config KERNELSU_KERNEL_ONLY
+	bool "Kernel only"
+	help
+	  The person installs a manager signed with the key the kernel trusts.
+
+config KERNELSU_KERNEL_AND_MANAGER
+	bool "Kernel and the preloaded manager"
+
+endchoice
+
+endmenu
+
+menu "Google Play services"
+
+choice
+	prompt "Play services"
+	default PLAY_SERVICES_MICROG
+	help
+	  What answers applications that use Google Play services. At most one:
+	  each takes the com.google.android.gms package name.
+
+config PLAY_SERVICES_NONE
+	bool "None"
+
+config PLAY_SERVICES_MICROG
+	bool "microG"
+	help
+	  microG Services and its Companion, as microG publishes and signs them,
+	  installed as privileged applications. LineageOS lets them present
+	  Google's certificate.
+
+endchoice
+
+endmenu
+
+menu "Preloaded applications"
+
+config PRELOAD_DUCKDUCKGO
+	bool "DuckDuckGo browser"
+	help
+	  The DuckDuckGo browser, as DuckDuckGo publishes it.
+
+config PRELOAD_DEVICECHECKER
+	bool "DeviceChecker"
+	default y
+	help
+	  Checks what the iOS Simulator cannot: the device's camera, sensors,
+	  location, sound, vibration, notifications, GPU and video codecs, one
+	  after another or one at a time, and writes a report to send.
+
+endmenu

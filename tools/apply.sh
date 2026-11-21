@@ -10,19 +10,25 @@ REPO_ROOT=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 AOSP_SOURCE=
 # Prebuilt applications the repository names by digest and does not hold.
 PREBUILTS=$(dirname -- "$REPO_ROOT")/prebuilts
+KERNEL_ARTIFACT=
 
 fail() { printf 'apply: %s\n' "$*" >&2; exit 1; }
 
 usage() {
 	cat <<'EOF'
-Usage: tools/apply.sh --aosp-source ABSOLUTE_PATH
+Usage: tools/apply.sh --aosp-source ABSOLUTE_PATH [--kernel-artifact PATH]
 
 Applies patches/<name>/ (the project path is in its "project" file, the order
 in its "series" file) with git am, skipping a series whose last patch is
 already in the project's history, then synchronizes overlay/ to
-vendor/idroid exactly. Each overlay package's prebuilts.lock names the APKs
-it takes from the prebuilts directory (--prebuilts, by default "prebuilts"
-beside this repository) by SHA-256; they are checked and copied in.
+vendor/idroid exactly, but for the directories of the options that
+config/idroid.config does not choose (tools/idroid-config.py,
+docs/build-config.md). It writes the chosen options' part of the product to
+vendor/idroid/config/options.mk; --kernel-artifact checks the kernel the image
+boots against the options that change it. Each overlay package's
+prebuilts.lock names the APKs it takes from the prebuilts directory
+(--prebuilts, by default "prebuilts" beside this repository) by SHA-256; they
+are checked and copied in.
 EOF
 }
 
@@ -31,6 +37,11 @@ while [ "$#" -gt 0 ]; do
 	--aosp-source)
 		[ "$#" -ge 2 ] || fail "--aosp-source requires a path"
 		AOSP_SOURCE=$2
+		shift 2
+		;;
+	--kernel-artifact)
+		[ "$#" -ge 2 ] || fail "--kernel-artifact requires a path"
+		KERNEL_ARTIFACT=$2
 		shift 2
 		;;
 	--prebuilts)
@@ -75,10 +86,22 @@ done
 python3 "$REPO_ROOT/tools/check-privapp-allowlist.py" --aosp-source "$AOSP_SOURCE" ||
 	fail "a privileged permission is not allowlisted"
 
+# The options not chosen keep their directories, and their prebuilts, out of
+# the tree: an Android.bp naming an APK that is not there stops the build.
+excludes=(--exclude README.md)
+unchosen=$(python3 "$REPO_ROOT/tools/idroid-config.py" overlay-excludes) ||
+	fail "config/idroid.config does not check out"
+for directory in $unchosen; do
+	excludes+=(--exclude "/$directory/")
+done
 mkdir -p "$AOSP_SOURCE/vendor/idroid"
-rsync -a --delete --checksum --exclude README.md \
+rsync -a --delete --delete-excluded --checksum "${excludes[@]}" \
 	"$REPO_ROOT/overlay/" "$AOSP_SOURCE/vendor/idroid/"
-for lock in "$REPO_ROOT"/overlay/packages/*/prebuilts.lock; do
+generate=(--aosp-source "$AOSP_SOURCE")
+[ -z "$KERNEL_ARTIFACT" ] || generate+=(--kernel-artifact "$KERNEL_ARTIFACT")
+python3 "$REPO_ROOT/tools/idroid-config.py" generate "${generate[@]}" ||
+	fail "the configuration does not fit this build"
+for lock in "$AOSP_SOURCE"/vendor/idroid/packages/*/prebuilts.lock; do
 	[ -f "$lock" ] || continue
 	package=$(basename "$(dirname "$lock")")
 	target="$AOSP_SOURCE/vendor/idroid/packages/$package"
