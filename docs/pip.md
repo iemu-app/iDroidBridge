@@ -63,6 +63,15 @@ App releaseOutputBuffer → SurfaceFlinger latch → drm_hwcomposer：NV12 沒�
 | 4 背景子母畫面 | 背景音訊模式、`PauseController` 分支、guest 只有影片模式（composer、hwui 開關、v4l2 跳過 flush）、host 停泊閘門與 fence context | 閘門邏輯可在 Mac 強制觸發；iOS 收回 GPU 只能在實機測 |
 | 5 優化 | 延遲複製（需要時才從 index 補到 guest）、P010 PQ／HLG 直接送顯示層、顯示時間對應 | 實機 |
 
+### 階段 1 guest 送什麼（`patches/drm_hwcomposer/`）
+
+- channel 打開時讀一次 capset 24（`GET_CAPS`，`cap_set_ver` 0，`{version, maximumLayers}`）。version ≥ 2 才送 v2，否則照舊送 v1（只有 sideband 區域）。
+- v2：`{0x324c444b "KDL2", scanout, count}`，再 `count` 筆各 14 個 u32：v1 的 8 個字（id、x、y、寬、高、z、alpha 0..65535、flags），接著 resource id、來源裁切（buffer 像素；x、y 取 floor，寬、高四捨五入）、transform（1 水平翻轉、2 垂直翻轉、4 旋轉 90°）。
+- flags：bit 0 影片、bit 1 shadow，影片紀錄兩個都設。sideband 區域在前（flags 0、後 6 個字為 0），影片依 z 在後；一次最多 16 筆（host 的 `maximumLayers` 較小時用它），多的丟掉。
+- 影片圖層：合成類型不是 sideband／純色、buffer 是 NV12 或 P010 且有 prime fd、顯示框不空。這個產品只有解碼器產生這兩種格式（沒有相機 HAL），所以不看 usage。id 是 `0x80000000 | (layer id & 0x7fffffff)`。
+- resource id：在 channel 自己的 render node 上 `drmPrimeFDToHandle` → `RESOURCE_INFO` → 立刻 `GEM_CLOSE`（不碰 composer 的 KMS fd），依 dma-buf 的 inode 快取（最多 64 筆）；匯入失敗就略過那層。每次匯入與關閉，kernel 也會對 channel 的 context 送 `CTX_ATTACH_RESOURCE`／`CTX_DETACH_RESOURCE`，host 應該當成 no-op（現在回 `errorInvalidContext`，guest kernel 會記限速的錯誤）。
+- 顯示方式完全不變。影片播放時 buffer 輪替，清單幾乎每幀都變，「沒變就不送」很少命中。
+
 ## 風險與不可行的條件
 
 - 停泊／重播的順序：背景時建立、又被允許執行的請求若依賴被停泊的請求，順序會錯。
