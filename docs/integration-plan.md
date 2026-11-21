@@ -122,7 +122,7 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 |---|---|---|
 | W1 原生 layer | ✅ Mac／Simulator | drm_hwcomposer 把帶 KHOL id 的 sideband 層挖成透明洞、每幀經 virtio-gpu 私有 context 把位置送給 host；host 保留 alpha、在同一個 Core Animation 交易裡把 app 的 view 放在洞下、洞內的觸控交給該 view（runtime API 33）。Simulator 上以測試 app 確認：捲動時對齊、標題列與對話框（含變暗層）蓋在上面、洞內觸控給 iOS view、洞上的 Android 按鈕仍可按、離開 app 後移除；實機的 Metal 直接呈現路徑待測 |
 | W2 最小 provider | ✅ Simulator | `org.idroid.webview` 實作 WebViewFactoryProvider／WebViewProvider，經 IDroidHost 的 `WebViewRelay` 與主機服務 `webview` 交給 Andarium 的 `GuestWebViews`（每個 app 一份 WKWebsiteDataStore）。r23 起是預設 provider（清單放在 system_ext 的 overlay，蓋過 LineageOS 在 product 的清單）。Simulator 驗證：頁面在 WebView 的區域裡由 WKWebView 顯示、連結觸控、`shouldOverrideUrlLoading`（app 接手的連結不前往）、`onPageStarted`／`onPageFinished`（含標題）、`onReceivedTitle`、`evaluateJavascript`、Android 返回鍵回上一頁；HTML 頁以 `loadSimulatedRequest` 載入才會進上一頁清單 |
-| W3 完整 API | 🟡 | ✅ Simulator：JS interface（只有標了 `@JavascriptInterface` 的方法、在 JavaBridge 執行緒）、`CookieManager` 雙向。未驗證：下載交給 `DownloadListener`。缺：`shouldInterceptRequest`、`file:///android_asset/` 與 `appassets.androidplatform.net` 的本機資源（混合式 app 常用；WKWebView 不能用自訂 scheme 處理 http／https／file，需要另外設計，例如把這類網址改寫成自訂 scheme 再由 guest 供應內容）、`postUrl`、`saveState`、尋找頁面文字、列印 |
+| W3 完整 API | 🟡 | ✅ Simulator：JS interface（只有標了 `@JavascriptInterface` 的方法、在 JavaBridge 執行緒）、`CookieManager` 雙向。已實作待 release 驗證：app 自己的檔案與 `shouldInterceptRequest`（`guest-` scheme 經 WKURLSchemeHandler 向 guest 要內容；`file:///android_asset/`、`android_res`、`content:`、WebViewAssetLoader／Capacitor／Cordova 式的自服務 origin）、`postUrl`、WebView 可載入 http 頁面（ATS 的 `NSAllowsArbitraryLoadsInWebContent`）。未驗證：下載交給 `DownloadListener`。缺：一般網站子資源的 `shouldInterceptRequest`（WKWebView 不能攔 http(s)）、`saveState`、尋找頁面文字、列印 |
 | W4 收尾 | 🔵 1.0 | 拿掉 Chromium WebView（Kernarium 的驗證器已接受只有 iDroid provider 的映像）；要等 W3 的本機資源載入完成，否則混合式 app 會壞。Custom Tabs、OAuth 改走 iOS |
 
 ### 效能
@@ -151,8 +151,8 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 | microG | 🟡 | microG Services 與 Companion v0.3.18（microG 發布、以 microG 金鑰簽章的 APK 原樣放入 system_ext 的 priv-app；LineageOS 只讓這把金鑰簽的這兩個套件冒用 Google 的憑證，Kernarium route p0007 讓 user build 也適用）。Services 以 presigned 匯入：內建 app 的原生函式庫在裝置上不會解出，要從 APK 直接載入，所以建置時把函式庫在 APK 內改為不壓縮並對齊（只留 arm64 與 arm）。這會去掉 v2 簽章區塊，但 v1 簽章仍有效，system 分割區上的 APK 只取憑證、不驗整個檔案。待 release 驗證 |
 | release 出處記錄本倉庫的版本 | ✅ | `/product/etc/idroid/revision.txt` 記錄本倉庫的 commit（GPL 對應原始碼：Kernarium fork、本倉庫、LineageOS 版本釘選、kernel） |
 | 精簡預裝 app | ✅ | 桌面只剩「檔案」與「設定」；Kernarium 的建置檢查與 target-files 驗證器拒絕移除的套件再出現 |
-| 品牌 | 🔵 1.0 | app 名稱、圖示、bundle ID（目前沿用 Kernarium 的 Andarium） |
-| KernelSU | ⚪ | 最後；manual hooks（UML 沒有 kprobes），模組放 overlayfs |
+| 品牌 | 🟡 | app 名稱改為「iDroid Emu」（主畫面、權限說明、所有提到 app 的訊息；console 前綴與 bundle、執行檔名稱不變）。圖示與 bundle ID 沿用；guest 的 Build.BRAND／MODEL 仍是 Andarium |
+| KernelSU | ⚪ | 選 ReSukiSU 的 manual hook 模式（UML 沒有 kprobes，KernelSU-Next 需要它；官方版不支援非 GKI）。原始碼已下載，移植評估與步驟見 `docs/kernelsu.md` |
 
 ## 近期順序
 
