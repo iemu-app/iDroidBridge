@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// Carries a Bundle across a binder transaction whatever its size: the WebView
+// provider (IDroidWebView) and the host services' relay (IDroidHost) each
+// compile it in.
+filegroup {
+    name: "idroid-pieces-srcs",
+    srcs: ["src/**/*.java"],
+    visibility: [
+        "//vendor/idroid/packages/IDroidHost",
+        "//vendor/idroid/packages/IDroidWebView",
+    ],
+}

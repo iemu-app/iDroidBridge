@@ -252,7 +252,7 @@ guest → host：`{"t": "camera.dismiss", "req": 1}`，Android 端在 host 回�
 
 ### WebView（`webview`，版本 1）
 
-Android 的 WebView 由裝置的 web view 顯示（`docs/webview.md`）。WebView provider（`org.idroid.webview`）在每個 app 的程序裡，經 `org.idroid.host` 的 ContentProvider `org.idroid.host.webview`（`WebViewRelay`）轉達；`id` 同時是 WebView 的 display-layer 區域 id（從 0x10000 起），只有建立它的 app（uid）能操作它。host 的回報由 `WebViewRelay` 經 app 建立 WebView 時給的 `Messenger` 送回 app 的主執行緒。
+Android 的 WebView 由裝置的 web view 顯示（`docs/webview.md`）。WebView provider（`org.idroid.webview`）在每個 app 的程序裡，經 `org.idroid.host` 的 ContentProvider `org.idroid.host.webview`（`WebViewRelay`）轉達；`id` 同時是 WebView 的 display-layer 區域 id（從 0x10000 起），只有建立它的 app（uid）能操作它。host 的回報由 `WebViewRelay` 經 app 建立 WebView 時給的 `Messenger` 送回 app 的主執行緒。兩邊都經 binder，一次交易約 1 MiB：超過一段（256 KiB）的字串或位元組值先分段送出（app 呼叫 `piece`、relay 送 `PIECE` 訊息），後面的呼叫或訊息以 `#pieces` 指名，收方再接回（`IDroidPieces`）。
 
 | `t` | 方向 | 欄位 | 意義 |
 |---|---|---|---|

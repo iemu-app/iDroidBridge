@@ -6,7 +6,10 @@ package {
 
 android_app {
     name: "IDroidHost",
-    srcs: ["src/**/*.java"],
+    srcs: [
+        "src/**/*.java",
+        ":idroid-pieces-srcs",
+    ],
     resource_dirs: ["res"],
     manifest: "AndroidManifest.xml",
     platform_apis: true,

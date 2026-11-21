@@ -13,6 +13,7 @@ import android.os.Messenger;
 import android.os.RemoteException;
 import android.util.Log;
 
+import org.idroid.pieces.Pieces;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -54,6 +55,8 @@ public final class WebViewRelay extends ContentProvider {
     static final int CANCEL = 10;
     /** A page posted on an object of the application's message listener (AndroidX addWebMessageListener). */
     static final int MESSAGE = 11;
+    /** A piece of a large value in the next message (Pieces). */
+    static final int PIECE = 12;
 
     /** Region ids of WebViews, above those test applications use. */
     private static final AtomicInteger sNextId = new AtomicInteger(0x10000);
@@ -80,6 +83,8 @@ public final class WebViewRelay extends ContentProvider {
     private static final Map<Integer, JSONArray> sCookies = new ConcurrentHashMap<>();
     /** The first copy of an application's cookies, until it arrives. */
     private static final Map<Integer, CountDownLatch> sCookiesArriving = new ConcurrentHashMap<>();
+    /** Pieces of the large values in applications' next calls (a page's script), by Linux user. */
+    private static final Pieces.Store sPieces = new Pieces.Store(128L << 20);
 
     @Override
     public boolean onCreate() {
@@ -92,6 +97,14 @@ public final class WebViewRelay extends ContentProvider {
         int uid = Binder.getCallingUid();
         Bundle in = extras == null ? new Bundle() : extras;
         Bundle out = new Bundle();
+        if ("piece".equals(method)) {
+            sPieces.add(Integer.toString(uid), in);
+            return out;
+        }
+        if (!sPieces.join(Integer.toString(uid), in)) {
+            Log.w(HostLink.TAG, "webview " + method + ": a value is missing");
+            return null;
+        }
         try {
             switch (method) {
                 case "available":
@@ -476,12 +489,18 @@ public final class WebViewRelay extends ContentProvider {
     }
 
     private static void send(HostLink link, int id, View view, int what, Bundle data) {
+        Bundle whole = Pieces.split(data, piece -> post(view, PIECE, piece));
+        if (whole == null || !post(view, what, whole)) forget(link, id);
+    }
+
+    private static boolean post(View view, int what, Bundle data) {
         Message message = Message.obtain(null, what);
         message.setData(data);
         try {
             view.messenger.send(message);
+            return true;
         } catch (RemoteException e) {
-            forget(link, id);
+            return false;
         }
     }
 

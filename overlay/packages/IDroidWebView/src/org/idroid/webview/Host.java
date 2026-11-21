@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.idroid.webview;
 
+import android.content.ContentResolver;
 import android.content.Context;
 import android.os.Bundle;
 import android.util.Log;
+
+import org.idroid.pieces.Pieces;
 
 /**
  * The device's web views, through the host services application
@@ -26,13 +29,25 @@ final class Host {
     static final int REQUEST = 9;
     static final int CANCEL = 10;
     static final int MESSAGE = 11;
+    /** A piece of a large value in the next message (Pieces). */
+    static final int PIECE = 12;
 
     private Host() {}
 
-    /** The relay's answer; null when there is no host or the call failed. */
+    /**
+     * The relay's answer; null when there is no host or the call failed. A
+     * large value (a page's script, say) goes ahead in pieces.
+     */
     static Bundle call(Context context, String method, Bundle extras) {
         try {
-            return context.getContentResolver().call(AUTHORITY, method, null, extras);
+            ContentResolver resolver = context.getContentResolver();
+            Bundle whole = extras == null ? null
+                    : Pieces.split(extras, piece -> resolver.call(AUTHORITY, "piece", null, piece) != null);
+            if (extras != null && whole == null) {
+                Log.w(TAG, method + ": a piece did not reach the relay");
+                return null;
+            }
+            return resolver.call(AUTHORITY, method, null, whole);
         } catch (RuntimeException e) {
             Log.w(TAG, method + ": " + e);
             return null;

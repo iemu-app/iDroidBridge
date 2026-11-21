@@ -9,7 +9,10 @@ package {
 // first), and each WebView is a region of the guest's screen the host fills.
 android_app {
     name: "IDroidWebView",
-    srcs: ["src/**/*.java"],
+    srcs: [
+        "src/**/*.java",
+        ":idroid-pieces-srcs",
+    ],
     manifest: "AndroidManifest.xml",
     platform_apis: true,
     certificate: "platform",
