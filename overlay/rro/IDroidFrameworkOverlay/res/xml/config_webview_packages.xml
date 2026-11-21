@@ -1,10 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Android's WebView is the device's web view (org.idroid.webview, through
-     org.idroid.host); Chromium's stays selectable in the developer options. -->
+     org.idroid.host). The image carries no other provider. -->
 <webviewproviders>
     <webviewprovider description="iDroid WebView" packageName="org.idroid.webview" availableByDefault="true">
-    </webviewprovider>
-    <webviewprovider description="Android WebView" packageName="com.android.webview" availableByDefault="true">
     </webviewprovider>
 </webviewproviders>

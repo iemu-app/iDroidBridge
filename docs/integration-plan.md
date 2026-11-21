@@ -11,7 +11,7 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 
 ## 1.0 範圍
 
-發佈：App Store。前提是自有 kernel 取代 UML（UML 的 Linux kernel 是 GPLv2-only，沒有 App Store 例外，見 iDroid `docs/10-distribution.md`）。順序是 1.0 功能 → KernelSU → 自有 kernel → 1.0 上架；UML 版本當回歸測試的基準（ground truth）。
+發佈：側載版（2026-11-22 決定）。1.0 用 UML kernel，以 release 記錄的原始碼版本滿足 GPL；自有 kernel 與 App Store 上架改到 1.1（UML 的 Linux kernel 是 GPLv2-only，沒有 App Store 例外，見 iDroid `docs/10-distribution.md`），UML 版本當回歸測試的基準（ground truth）。必須實機驗證的項目放進 DeviceChecker，Simulator 能驗的在 Simulator 驗。
 
 1.0 包含（全部已確認）：
 
@@ -24,13 +24,14 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 | 映像 | 精簡預裝 app；release 記錄本倉庫的版本（GPL 對應原始碼） |
 | 產品 | 品牌：app 名稱、圖示、bundle ID |
 | 效能 | host 層級 AoT：系統映像裡的熱門原生程式碼（libhwui、libc、Mesa 等）在 Mac 上預先翻譯成 iOS 原生碼，簽進 app，執行時取代 gadget（設計見 `aot.md`） |
-| 驗證 | app 寫入自己的 `Android/data`、`Android/obb`（darwinfs 以 xattr 保存 vold 設的擁有者，應該可行）；實機測試 |
+| 驗證 | app 寫入自己的 `Android/data`、`Android/obb`（✅ Simulator：r34，`/sdcard` 與 `/data` 都是 darwinfs，檔案出現在「檔案」app，擁有者與 SELinux 標籤以 xattr 保存）；實機測試 |
 
 不做：
 - Widevine（Google 專有、只授權給認證廠商；用別台裝置的憑證等於規避 DRM）。
 - 快速啟動（記憶體快照，下次直接進桌面）：評估不可行。桌面時間點的狀態有兩塊存不下來：SurfaceFlinger、SystemUI、桌面與每個 app 的 GPU 狀態在 host 的 Vulkan／Metal 驅動裡，無法序列化；system_server、keystore 等在記憶體裡的 /data 狀態，裝過 app 以後就和硬碟對不上，硬要用會蓋掉較新的資料。能避開這兩者的快照點只剩 SurfaceFlinger 與 /data 之前，省不到開機時間的一成；改以縮短開機時間處理。
 
 1.1：
+- 自有 kernel 取代 UML，App Store 上架。
 - iphotofs。
 - WebView 子資源的 `shouldInterceptRequest`：WKWebView 沒有攔 http(s) 的公開 API，改由 app 內建的本機代理（iOS 17 起的 `WKWebsiteDataStore.proxyConfigurations`）拆開 TLS，逐一問 app；代理用 app 專屬的 CA（安裝時產生，私鑰在鑰匙圈）簽每個網域的憑證，只在 iDroid Emu 自己的 WKWebView 的憑證委派裡接受它，不裝進 iOS 系統，對外連線照常用 iOS 驗證。先做可行性實驗：子資源的憑證是否也交給委派。代價：憑證產生、TLS 與 HTTP/1.1 代理、每條連線多一次 TLS。
 
@@ -56,7 +57,7 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 | ping、traceroute（ICMP datagram socket） | ✅ Mac | |
 | Andarium 預設開啟 host sockets（network；帶 ADB TCP 的自動化啟動仍為 loopback） | 🟡 | runtime API 31；`KERNARIUM_ANDROID_ADB_TCP=埠` 取代 `KERNARIUM_HOST_FORWARD` |
 | 移除 SLiRP：guest 鏡像 iOS 的網路 | ✅ Mac／Simulator／🟡 iOS | kernel 的 `hostlink0` 以 DHCP 把 iOS 主要網卡（Wi-Fi／乙太網路／行動網路）的位址租給 `virt_wifi` 的 `wlan0`，iOS 換網路時 Wi-Fi 重連；行動網路或低數據模式時標成計量；Android runtime 不再連結 libslirp、GLib；r34 起。換網路重連與計量待實機 |
-| 其他 iOS 網卡鏡像給 Termux 查詢（en0、pdp_ip0、utun…） | ⚪ | 位址由 kernel 寫入，寫入操作無效；需處理 netd 的 `disable_ipv6` 等寫入 |
+| 其他 iOS 網卡鏡像給 Termux 查詢（en0、pdp_ip0、utun…） | ✅ Mac（kernel）／🟡 Android | UP、不是主要網卡、有 link-local 以外位址的網卡以原名出現；位址由 kernel 寫入，設定位址、`disable_ipv6` 等寫入回報成功但不生效（kernel hn3）。iOS 系統服務用的 utun 只有 link-local 位址，不會出現，免得 app 誤判有 VPN |
 | `wlan0` 的 IPv6（RA 與 iOS 的 IPv6 位址） | ⚪ | 目前 Android 只把網路當 IPv4；IPv6 連線仍經 iOS |
 | Android 關閉 Wi-Fi／飛航模式時，app 也斷網 | ⚪ | 目前 app 的 socket 直接是 iOS 的，不看 Android 的路由 |
 | 網路狀態對齊 iOS（NWPathMonitor → Android 連線狀態） | ✅ Mac／Simulator | NWPathMonitor 的計量狀態對到 Android 的連線狀態（`network.state`）；Wi-Fi／行動網路的實際切換待實機 |
@@ -130,7 +131,7 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 | W1 原生 layer | ✅ Mac／Simulator | drm_hwcomposer 把帶 KHOL id 的 sideband 層挖成透明洞、每幀經 virtio-gpu 私有 context 把位置送給 host；host 保留 alpha、在同一個 Core Animation 交易裡把 app 的 view 放在洞下、洞內的觸控交給該 view（runtime API 33）。Simulator 上以測試 app 確認：捲動時對齊、標題列與對話框（含變暗層）蓋在上面、洞內觸控給 iOS view、洞上的 Android 按鈕仍可按、離開 app 後移除；實機的 Metal 直接呈現路徑待測 |
 | W2 最小 provider | ✅ Simulator | `org.idroid.webview` 實作 WebViewFactoryProvider／WebViewProvider，經 IDroidHost 的 `WebViewRelay` 與主機服務 `webview` 交給 Andarium 的 `GuestWebViews`（每個 app 一份 WKWebsiteDataStore）。r23 起是預設 provider（清單放在 system_ext 的 overlay，蓋過 LineageOS 在 product 的清單）。Simulator 驗證：頁面在 WebView 的區域裡由 WKWebView 顯示、連結觸控、`shouldOverrideUrlLoading`（app 接手的連結不前往）、`onPageStarted`／`onPageFinished`（含標題）、`onReceivedTitle`、`evaluateJavascript`、Android 返回鍵回上一頁；HTML 頁以 `loadSimulatedRequest` 載入才會進上一頁清單 |
 | W3 完整 API | 🟡 | ✅ Simulator：JS interface（只有標了 `@JavascriptInterface` 的方法、在 JavaBridge 執行緒）、`CookieManager` 雙向；app 自己的檔案與 `shouldInterceptRequest`（`guest-` scheme 經 WKURLSchemeHandler 向 guest 要內容：`file:///android_asset/`、`android_res`、`content:`、WebViewAssetLoader／Capacitor／Cordova 式的自服務 origin）；`postUrl`、`saveState`／`restoreState`（`loadData` 的頁面超過 128K 字元不存）；AndroidX WebKit 的 glue（版本號 140）、`DOCUMENT_START_SCRIPT`、`WEB_MESSAGE_LISTENER`；超過 binder 交易大小（約 1 MiB）的值雙向分段（`IDroidPieces`；DuckDuckGo 1.6 MB 的隱私腳本因此能跑，GPC 生效）；`onPageStarted` 在新文件生效時才送。r33 ✅ Simulator：`createWebMessageChannel`／`postWebMessage`、`onConsoleMessage`、`onReceivedHttpError`（只有框架的文件）、捲動位置與大小（`getScrollY`、`canScrollVertically`、捲動監聽、`scrollTo`、`pageUp`／`pageDown`）、`onReceivedHttpAuthRequest`、`onReceivedSslError`、`getCertificate`、頁內搜尋、列印（iOS 排版成 PDF）、`onCreateWindow`／`onCloseWindow`、長按（`getHitTestResult`；app 沒處理才顯示 iOS 的選單）。未驗證：下載交給 `DownloadListener`。缺：一般網站子資源的 `shouldInterceptRequest`（1.1）；網頁上的手勢不經過 Android，外層的下拉更新、收合工具列不會動；`capturePicture`／`draw()` 截不到網頁；Android 的無障礙與自動填入看不到網頁欄位；歷史紀錄清單、縮放 API、`onPause`／`pauseTimers` |
-| W4 收尾 | 🔵 1.0 | 拿掉 Chromium WebView（Kernarium 的驗證器已接受只有 iDroid provider 的映像）；要等 W3 的本機資源載入完成，否則混合式 app 會壞。Custom Tabs、OAuth 改走 iOS |
+| W4 收尾 | 🟡 | 映像不再帶 Chromium WebView（`PRODUCT_PACKAGES_EXCLUDE += webview`），provider 清單只剩 iDroid WebView；http(s) 連結、Custom Tabs 的啟動（就是 `ACTION_VIEW`）與 OAuth 已由「iOS 瀏覽器」交給 iOS |
 
 ### 效能
 

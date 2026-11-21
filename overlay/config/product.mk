@@ -11,6 +11,10 @@ PRODUCT_PACKAGES += \
     IDroidWebView \
     privapp_allowlist_org.idroid.host.xml
 
+# Every WebView is the device's web view (IDroidWebView), so LineageOS's
+# Chromium WebView does not ship.
+PRODUCT_PACKAGES_EXCLUDE += webview
+
 # What config/idroid.config chooses: Play services, root's manager and the
 # preloaded applications, which are compiled ahead of time in full
 # (tools/idroid-config.py writes this file; docs/build-config.md).
