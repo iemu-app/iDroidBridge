@@ -17,6 +17,8 @@ include vendor/idroid/config/options.mk
 # The libraries tools/apply.sh takes out of prebuilt APKs that must stay
 # unchanged (prebuilts.lock, libs=), beside their applications.
 -include $(wildcard vendor/idroid/packages/*/libraries.mk)
+# Their file modes (config.fs beside libraries.mk).
+TARGET_FS_CONFIG_GEN += $(wildcard vendor/idroid/packages/*/config.fs)
 
 # The revision of the iDroid repository the image was built from
 # (tools/apply.sh writes it).

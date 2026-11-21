@@ -147,6 +147,14 @@ for lock in "$AOSP_SOURCE"/vendor/idroid/packages/*/prebuilts.lock; do
 			done
 			printf '\n'
 		} > "$target/libraries.mk"
+		# Executable, as the package manager leaves an application's extracted
+		# libraries: some are programs the application runs (DuckDuckGo's
+		# crash reporter is libcrashpad_handler.so, and the application stops
+		# when it cannot start it).
+		for library in "$target"/lib/arm64/*.so; do
+			printf '[%s/lib/arm64/%s]\nmode: 0755\nuser: AID_ROOT\ngroup: AID_ROOT\ncaps: 0\n\n' \
+				"$destination" "${library##*/}"
+		done > "$target/config.fs"
 	done
 	printf 'apply: %s prebuilts checked and staged\n' "$package"
 done
