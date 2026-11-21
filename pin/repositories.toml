@@ -1,0 +1,6 @@
+# The commit of each repository beside this one that an option copies into
+# the build (config/options.toml, repositories). tools/idroid-config.py pin
+# NAME records a repository's HEAD.
+
+[devicechecker]
+commit = "51a98c8f5842c965f75df4b392039c52cd66cf01"
