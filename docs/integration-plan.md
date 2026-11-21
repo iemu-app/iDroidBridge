@@ -151,7 +151,11 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 | microG | 🟡 | microG Services 與 Companion v0.3.18（microG 發布、以 microG 金鑰簽章的 APK 原樣放入 system_ext 的 priv-app；LineageOS 只讓這把金鑰簽的這兩個套件冒用 Google 的憑證，Kernarium route p0007 讓 user build 也適用）。Services 以 presigned 匯入：內建 app 的原生函式庫在裝置上不會解出，要從 APK 直接載入，所以建置時把函式庫在 APK 內改為不壓縮並對齊（所有 ABI 都留著：簽章清單列出的檔案少一個，PackageManager 的 JAR 讀取就拒絕；r24 因此沒裝上）。這會去掉 v2 簽章區塊，但 v1 簽章仍有效，system 分割區上的 APK 只取憑證、不驗整個檔案。待 release 驗證 |
 | release 出處記錄本倉庫的版本 | ✅ | `/product/etc/idroid/revision.txt` 記錄本倉庫的 commit（GPL 對應原始碼：Kernarium fork、本倉庫、LineageOS 版本釘選、kernel） |
 | 精簡預裝 app | ✅ | 桌面只剩「檔案」與「設定」；Kernarium 的建置檢查與 target-files 驗證器拒絕移除的套件再出現 |
-| 品牌 | 🟡 | app 名稱改為「iDroid Emu」（主畫面、權限說明、所有提到 app 的訊息；console 前綴與 bundle、執行檔名稱不變）。圖示與 bundle ID 沿用；guest 的 Build.BRAND／MODEL 仍是 Andarium |
+| 建置設定（menuconfig） | ✅ | `tools/menuconfig.sh`（Linux kernel 的 menuconfig）選 Root（不選或 KernelSU：只有 kernel／加預載 manager）、Play 服務（不選或 microG）、預載 app（DuckDuckGo、DeviceChecker，可複選）；`config/options.toml` 記每個選項放進映像的東西（overlay 目錄、priv／一般 app、kernel 設定行），預載 app 全部 `speed` AoT 編譯；kernel artifact 的設定與 root 選擇不符時建置停止（`docs/build-config.md`） |
+| DeviceChecker | 🟡 | 實機檢測 app：系統資訊、CPU／記憶體／儲存效能、GPU、UI 流暢度、H.264／HEVC 解碼與編碼、AAC、ClearKey、喇叭、麥克風、相機、感測器、定位、震動、通知、網路、WebView；可全部依序或單項執行，報告存到 Download 並可分享、複製、開 issue |
+| DuckDuckGo 預載 | ⚪ | 選項已在選單裡；需要下載官方 APK（等使用者同意） |
+| 開機設定精靈 | ✅ 待 release | 拿掉 LineageOS Setup Wizard，改用 AOSP Provision（無畫面）：語言、深色模式、字級、24 小時制由 iOS 的 `config` 帶入，時區由 kernel command line |
+| 品牌 | 🟡 | app 名稱改為「iDroid Emu」（主畫面、權限說明、所有提到 app 的訊息；console 前綴與 bundle、執行檔名稱不變）。圖示與 bundle ID 沿用；guest 的品牌、製造商是 iDroid，型號 iDroid Emu（product／device 代號仍是 lineage_andarium／andarium）。待 release 驗證 |
 | KernelSU | ⚪ | 選 ReSukiSU 的 manual hook 模式（UML 沒有 kprobes，KernelSU-Next 需要它；官方版不支援非 GKI）。原始碼已下載，移植評估與步驟見 `docs/kernelsu.md` |
 
 ## 近期順序
