@@ -20,3 +20,9 @@ endif
 # The device's location serves the "gps" and "network" providers.
 PRODUCT_COPY_FILES += \
     vendor/idroid/config/idroid_location.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/idroid_location.xml
+
+# Resources system_server reads before runtime overlays apply, compiled into
+# framework-res: the WebView provider list, which WebViewUpdateService reads
+# once as it starts.
+PRODUCT_ENFORCE_RRO_EXCLUDED_OVERLAYS += vendor/idroid/no-rro
+PRODUCT_PACKAGE_OVERLAYS += vendor/idroid/no-rro
