@@ -562,6 +562,13 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     private static final String SAVED_URL = "org.idroid.webview.url";
     private static final String SAVED_PAGE = "org.idroid.webview.page";
     private static final String SAVED_BASE = "org.idroid.webview.base";
+    /**
+     * The longest page loadData gave that saveState keeps. The activity's
+     * state reaches the system in one binder transaction (about 1 MiB with
+     * everything else in it); a longer page is not saved, and the
+     * application loads it again as it would without saved state.
+     */
+    private static final int SAVED_PAGE_CHARS = 128 * 1024;
 
     /**
      * What the page is, for an activity that comes back (a rotation): its URL,
@@ -572,7 +579,9 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
         if (outState == null) return null;
         boolean data = mDataPage != null && (mUrl == null || mUrl.isEmpty() || mUrl.equals("about:blank")
                 || mUrl.equals(mDataBase));
-        if (data) {
+        if (data && mDataPage.length() > SAVED_PAGE_CHARS) {
+            return null;
+        } else if (data) {
             outState.putString(SAVED_PAGE, mDataPage);
             if (mDataBase != null) outState.putString(SAVED_BASE, mDataBase);
         } else if (mUrl != null && !mUrl.isEmpty()) {
