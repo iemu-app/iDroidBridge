@@ -1,0 +1,74 @@
+# 子母畫面與影片圖層（方案 B）
+
+目標：Android app 播的影片交給 iOS 直接顯示。前景時省掉 GPU 合成（像實體手機的 overlay 平面），背景時用 iOS 的子母畫面繼續播放。iOS 在背景一律拒絕 Metal，所以背景時影片這條路完全不能經過 GPU。
+
+只有播影片才觸發：MediaSession 在播放、同一個 app 有硬體解碼串流、影片圖層夠大，而且 app 不是遊戲（`ApplicationInfo.CATEGORY_GAME` 或 `FLAG_IS_GAME`）。網頁影片由 WKWebView 自己的子母畫面處理，只需要背景音訊模式。
+
+## 現在的路徑（已在程式碼確認）
+
+```text
+App MediaCodec（surface 模式）→ v4l2_codec2；buffer 來自 Surface 的 BufferQueue
+  gralloc NV12/P010，usage VIDEO_DECODER|CPU_WRITE → minigbm virgl：一般 3D resource R（guest 記憶體頁，不是 blob）
+→ QBUF(DMABUF) → virtio-video（device 31）→ host VideoToolbox → CVPixelBuffer
+  → 複製進 R 的 guest 記憶體頁（runtime API 34 的回呼在複製前拿到 CVPixelBuffer）
+← DQBUF → flushToHost：TRANSFER_TO_HOST + VIRTGPU_WAIT → host virglrenderer 上傳（GPU）
+App releaseOutputBuffer → SurfaceFlinger latch → drm_hwcomposer：NV12 沒有 KMS framebuffer → CLIENT
+→ SurfaceFlinger 用 GPU 取樣 R、合成 → atomic commit → Metal 繪製到 iOS 視窗
+```
+
+## 設計
+
+### 認出影片圖層（guest drm_hwcomposer）
+
+- 判斷：buffer usage 有 `VIDEO_DECODER`、格式是 NV12／P010（或解碼到 RGB 的格式），而且 SurfaceFlinger 要 DEVICE 合成。resource id 由 prime fd 經 `DRM_IOCTL_VIRTGPU_RESOURCE_INFO` 取得，依 slot 快取。
+- 新合成類型 `kHostVideo`，比照 W1 的 sideband：不進平面規劃、client target 在那裡清成透明，經 `HostLayerChannel` 隨每幀送出。紀錄改為 v2（host 現在拒絕 `flags≠0`，所以要升 capset 版本）：多了 resource id、來源裁切、旋轉、dataspace、預期顯示時間。
+- 會退回 GPU 合成的情況：圓角、非安全顯示器上的安全圖層、無效旋轉、顯示器不支援的 dataspace（例如 SDR 上的 HDR）。guest 端仍保留複製的那份畫面，所以退回是安全的。
+- 能走這條路：SurfaceView + MediaCodec 硬解（ExoPlayer 預設、VLC 硬解）。不能：TextureView／SurfaceTexture／GL（ExoPlayer 的 texture_view、Flutter、React Native、360 度影片）、軟體解碼（AV1、VLC／ffmpeg 軟解）。
+
+### 對上 host 的解碼畫面
+
+- virtio-video 與 virtio-gpu 在同一個程序裡。GPU 裝置記下每個 resource 的第一個 backing 位址，影片裝置用 plane 0 的第一段位址當 key，建一個 `VideoPictureIndex`：位址 → {保留的 CVPixelBuffer、裁切、色彩、串流序號}。兩邊看到同一個位址是推論（UML 是直接 DMA），第一階段先驗證；不行就由 v4l2_codec2 經私有 control 報告 V4L2 index 對 R 的對應。
+- 收到圖層清單時取快照並保留那張 CVPixelBuffer，guest 之後重用 R 也不影響顯示。保留的畫面占 VideoToolbox 的 pool（4K P010 約 25 MB），每個串流只留到最後顯示的序號。
+- 複製還是要做：VideoToolbox 用自己的 IOSurface，不能直接解進 guest 記憶體；截圖、最近使用畫面與 GPU 退回都需要 guest 那份。改成延遲複製是最後的優化。
+- 時序：host 端的時間戳是 bitstream id，不是顯示時間；API 34 的回呼在解碼時觸發，比顯示早一個佇列深度。所以由 guest 決定何時顯示（ExoPlayer 依音訊時鐘 release → SurfaceFlinger latch → composer commit → host 立刻顯示），影音同步與現在的合成路徑相同。
+
+### 前景
+
+- host：`submitDisplayLayers` v2 經 index 找到畫面；新的 runtime API 35 在 GPU 執行緒把 {id、CVPixelBuffer、裁切、旋轉} 交給 app。不能走 `DisplayLayersHub::notify`（它在 `MetalPresentationState::draw` 裡，背景時不會跑）。
+- Andarium：`GuestLayer.regionView` 傳回 AVSampleBufferDisplayLayer 的 view（裁切用外框、旋轉用 affine transform）；`GuestMetalView.point(inside:)` 要讓影片區域的觸控留給 guest（WebView 區域則交給 iOS）。
+- 影片是底層：控制列、字幕在它上面，照樣由 GPU 合成。release fence 用圖層清單送出時的 fence。
+- 省下：SurfaceFlinger 合成影片的 GPU 工作與它取樣前的上傳。待測：只有影片在動時 client target 快取能否命中（命中就連 KMS commit 都省掉）；有區域時每幀 `waitUntilScheduled` 的成本。
+
+### 背景（子母畫面）
+
+- iOS 端：加 `audio` 背景模式；沿用 Kernarium 的 `GuestPictureInPicture.swift`（content source、自動從 inline 進入、anchor view、audio session），來源改成影片區域的 AVSampleBufferDisplayLayer；VideoToolbox 的畫面本來就是 IOSurface，可直接做成 CMSampleBuffer。`PauseController` 加子母畫面分支：寫回儲存、不暫停 guest，在 iOS 收回 GPU 前（最早約 2.7 秒）進入下面的模式。
+- guest「只有影片」模式（IDroidHost 設系統屬性，composer `onRefresh`）：composer 把影片回報為 `kHostVideo`、其他圖層一律 `kDeviceOccluded`（丟掉），不用 client target、不做 KMS commit，present fence 是圖層清單的 fence。SurfaceFlinger 就完全不用 GPU。
+- 其他用 GPU 的程式（app、SystemUI、桌面的 hwui RenderThread）背景時會卡住，連帶 UI 執行緒在下一次繪製時卡住，SystemUI 每分鐘的時鐘更新可能 ANR，影片 app 主執行緒上的 MediaSession 回呼也會停（ExoPlayer 播放執行緒與 AudioTrack 不受影響）。解法：frameworks/base patch 在每個程序切換 hwui 的全域開關（`HardwareRenderer.setDrawingEnabled`），回前景時強制整個重畫。
+- host 的 GPU 閘門加「停泊」狀態：renderer 請求照順序存起來、回前景再執行；圖層清單（只是登記）照常處理；影片的 `TRANSFER_TO_HOST` 直接完成（或 v4l2_codec2 收到 control 就跳過 flush）；圖層 fence 要有自己的 fence context（`CONTEXT_PARAM_NUM_RINGS` + `EXECBUFFER_RING_IDX`），因為同一個 context 的 fence 會一起被 signal。
+- 修正先前的方案 A：「GPU 工作直接回報完成、不執行」不可行。Venus 的工作在 ring 裡由 `vkr_ring_thread` 執行，要在 virglrenderer 裡模擬 fence、semaphore 與回饋，Zink 建立 resource 時也可能送出工作。上面「停泊 + 關閉繪圖」才是背景的做法。
+- 不預設讓 Android app 進入它自己的子母畫面：圓角會強制 GPU 合成，縮小動畫需要 app 在 iOS 收回 GPU 時重畫，支援的 app 也少。app 維持全螢幕播放、只是不畫。
+
+### MediaSession
+
+- IDroidHost 是 platform 簽章的 privileged app，而 `NotificationBridge` 是開機就被授權的通知監聽者，所以 `getActiveSessions(NotificationBridge)` 可用（或在 privapp 允許清單加 `MEDIA_CONTENT_CONTROL`）。取前景 task 的 app 中正在播放的 session（`getFocusedRootTaskInfo` 需要 `MANAGE_ACTIVITY_TASKS`）。
+- 新的 host services 訊息 `media`：狀態、位置、長度、可用動作、標題與封面送給 iOS；播放、暫停、跳轉、上一首／下一首送回來。iOS 端接子母畫面的控制鈕與 Now Playing／鎖定畫面。
+
+## 階段
+
+| 階段 | 內容 | 測試 |
+|---|---|---|
+| 1 影子辨識 | composer 依 slot 取 usage 與 resource id，送 v2 紀錄但標成 shadow；host 記 backing 位址、建 `VideoPictureIndex`，記錄命中率 | index 與 v2 解析的單元測試；Mac 啟動器。先確認 Simulator 有沒有 VideoToolbox 硬解（沒有就不會建影片裝置） |
+| 2 前景 host 影片圖層 | `kHostVideo`、release fence、runtime API 35、Andarium 的 AVSampleBufferDisplayLayer 區域、觸控路由 | Mac 與 Simulator 看正確性（CPU 路徑也帶圖層清單）；實機看順暢度與 transaction 成本 |
+| 3 Media | IDroidHost `media` 服務、子母畫面 delegate、Now Playing | Simulator |
+| 4 背景子母畫面 | 背景音訊模式、`PauseController` 分支、guest 只有影片模式（composer、hwui 開關、v4l2 跳過 flush）、host 停泊閘門與 fence context | 閘門邏輯可在 Mac 強制觸發；iOS 收回 GPU 只能在實機測 |
+| 5 優化 | 延遲複製（需要時才從 index 補到 guest）、P010 PQ／HLG 直接送顯示層、顯示時間對應 | 實機 |
+
+## 風險與不可行的條件
+
+- 停泊／重播的順序：背景時建立、又被允許執行的請求若依賴被停泊的請求，順序會錯。
+- `vhost_user_server` 在有延遲中的請求時收到 `SET_VRING_*` 會丟例外，停泊期間的 quiesce／hibernate 要檢查。
+- 邊界時刻還醒著的 Venus ring 會繼續執行，風險與現在的 hold 相同。
+- 走不了這條路的來源（TextureView、軟解、非 hwui 的 GPU app）背景時照樣會停。
+- 保留的 CVPixelBuffer 可能碰到記憶體上限（jetsam）。
+- 不可行的情況：若無法阻止 guest 送出 renderer 工作、停泊又證明不安全，背景影片會停（退路：圖層清單改走閘門不擋的通道，例如 composer 的 vsock）。若 SurfaceFlinger 對合成類型的覆寫在某些路徑不生效，前景部分仍然可用。
+- 尚未確認：SurfaceFlinger 的 RenderEngine 後端（由 flag 決定）、兩個裝置是否看到同一個位址、client composition 快取是否命中、Simulator 是否有 VideoToolbox 硬解；Andarium 目前還沒有任何程式使用 `set_video_frames_callback`。
