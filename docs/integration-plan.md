@@ -38,7 +38,7 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 
 | 元件 | 位置 | 內容 |
 |---|---|---|
-| guest kernel | Kernarium `kernel/`，UML Linux 6.18 | darwinfs、host sockets，bridge ABI 30 |
+| guest kernel | Kernarium `kernel/`，UML Linux 6.18 | darwinfs、host sockets、鏡像主機網路（`hostlink0`），bridge ABI 31 |
 | iOS runtime | Kernarium `darwin/`、`Kernarium/Runtime` | runtime API 31：boot request 選擇 host sockets 與共用儲存空間目錄 |
 | iOS app | Kernarium `Andarium/` | `HostServices`、`GuestTextInputView`、`SharedStorageWatcher`、儲存模型 |
 | Android 映像 | Kernarium `android/lineage-24` 加本倉庫 `overlay/`（`vendor/idroid`） | `org.idroid.host`、SELinux、init 腳本 |
@@ -52,11 +52,15 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 
 | 項目 | 狀態 | 說明 |
 |---|---|---|
-| guest 的 TCP／UDP 走 iOS socket（含監聽：127.0.0.1 僅本機，0.0.0.0／:: 對網路開放） | ✅ Mac／🟡 iOS | Android 的 DHCP、10.0.2.0/24、multicast 留在 guest 自己的協定堆疊 |
+| guest 的 TCP／UDP 走 iOS socket（含監聽：127.0.0.1 僅本機，0.0.0.0／:: 對網路開放） | ✅ Mac／🟡 iOS | multicast、綁定網卡的 socket 留在 guest 自己的協定堆疊，出不了 guest |
 | ping、traceroute（ICMP datagram socket） | ✅ Mac | |
-| Andarium 預設開啟 host sockets（network；帶 host forward 的自動化啟動仍為 loopback） | 🟡 | runtime API 31 |
+| Andarium 預設開啟 host sockets（network；帶 ADB TCP 的自動化啟動仍為 loopback） | 🟡 | runtime API 31；`KERNARIUM_ANDROID_ADB_TCP=埠` 取代 `KERNARIUM_HOST_FORWARD` |
+| 移除 SLiRP：guest 鏡像 iOS 的網路 | ✅ Mac／Simulator／🟡 iOS | kernel 的 `hostlink0` 以 DHCP 把 iOS 主要網卡（Wi-Fi／乙太網路／行動網路）的位址租給 `virt_wifi` 的 `wlan0`，iOS 換網路時 Wi-Fi 重連；行動網路或低數據模式時標成計量；Android runtime 不再連結 libslirp、GLib；r34 起。換網路重連與計量待實機 |
+| 其他 iOS 網卡鏡像給 Termux 查詢（en0、pdp_ip0、utun…） | ⚪ | 位址由 kernel 寫入，寫入操作無效；需處理 netd 的 `disable_ipv6` 等寫入 |
+| `wlan0` 的 IPv6（RA 與 iOS 的 IPv6 位址） | ⚪ | 目前 Android 只把網路當 IPv4；IPv6 連線仍經 iOS |
+| Android 關閉 Wi-Fi／飛航模式時，app 也斷網 | ⚪ | 目前 app 的 socket 直接是 iOS 的，不看 Android 的路由 |
 | 網路狀態對齊 iOS（NWPathMonitor → Android 連線狀態） | ✅ Mac／Simulator | NWPathMonitor 的計量狀態對到 Android 的連線狀態（`network.state`）；Wi-Fi／行動網路的實際切換待實機 |
-| DNS 改走 iOS 解析器 | ⚪ | 目前仍經 10.0.2.3 |
+| DNS 改走 iOS 解析器 | ✅ Mac／Simulator／🟡 iOS | host sockets 在 10.255.255.254 以 mDNSResponder 回答 UDP 與 TCP 的 DNS，其他埠的 TCP 拒絕 |
 | iOS「區域網路」權限提示、UDP traceroute 的錯誤佇列、VpnService | ⚪ | |
 
 ### 檔案與儲存
