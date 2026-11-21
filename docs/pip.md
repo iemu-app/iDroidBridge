@@ -63,7 +63,7 @@ App releaseOutputBuffer → SurfaceFlinger latch → drm_hwcomposer：NV12 沒�
 | 4 背景子母畫面 | 背景音訊模式、`PauseController` 分支、guest 只有影片模式（composer、hwui 開關、v4l2 跳過 flush）、host 停泊閘門與 fence context | 閘門邏輯可在 Mac 強制觸發；iOS 收回 GPU 只能在實機測 |
 | 5 優化 | 延遲複製（需要時才從 index 補到 guest）、P010 PQ／HLG 直接送顯示層、顯示時間對應 | 實機 |
 
-### 階段 1 guest 送什麼（`patches/drm_hwcomposer/`）
+### 階段 1 guest 送什麼（Kernarium route p0017）
 
 - channel 打開時讀一次 capset 24（`GET_CAPS`，`cap_set_ver` 0，`{version, maximumLayers}`）。version ≥ 2 才送 v2，否則照舊送 v1（只有 sideband 區域）。
 - v2：`{0x324c444b "KDL2", scanout, count}`，再 `count` 筆各 14 個 u32：v1 的 8 個字（id、x、y、寬、高、z、alpha 0..65535、flags），接著 resource id、來源裁切（buffer 像素；x、y 取 floor，寬、高四捨五入）、transform（1 水平翻轉、2 垂直翻轉、4 旋轉 90°）。
