@@ -72,6 +72,10 @@ App releaseOutputBuffer → SurfaceFlinger latch → drm_hwcomposer：NV12 沒�
 - resource id：在 channel 自己的 render node 上 `drmPrimeFDToHandle` → `RESOURCE_INFO` → 立刻 `GEM_CLOSE`（不碰 composer 的 KMS fd），依 dma-buf 的 inode 快取（最多 64 筆）；匯入失敗就略過那層。每次匯入與關閉，kernel 也會對 channel 的 context 送 `CTX_ATTACH_RESOURCE`／`CTX_DETACH_RESOURCE`，host 應該當成 no-op（現在回 `errorInvalidContext`，guest kernel 會記限速的錯誤）。
 - 顯示方式完全不變。影片播放時 buffer 輪替，清單幾乎每幀都變，「沒變就不送」很少命中。
 
+## 階段 1 結果（r27，Mac 啟動器，2026-11-21）
+
+DeviceChecker 的「影片播放」（H.264 1280x720 到 SurfaceView，6 秒，186／186 幀顯示，31 fps）：host 收到 178 筆影子影片圖層，176 筆以 backing 位址對到解碼器剛寫進的畫面（98.9%），每筆都帶對的串流、序號、尺寸與格式；2 筆未命中都在播放結束那一刻（解碼串流已關、索引已清，但畫面還留著最後一張），階段 2 在這種情況改回 GPU 合成即可。兩個裝置看到同一個 guest 實體位址的推論成立，不需要 v4l2_codec2 的私有 control。
+
 ## 風險與不可行的條件
 
 - 停泊／重播的順序：背景時建立、又被允許執行的請求若依賴被停泊的請求，順序會錯。

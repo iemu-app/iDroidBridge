@@ -85,7 +85,7 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 | 定位 | ✅ Mac／Simulator | IDroidHost 擔任 GPS 與 network 兩個 provider，Andarium 以 CLLocationManager 回報；權限詢問待實機 |
 | 影音編解碼（MediaCodec） | 🟡 視訊／✅ 音訊（Mac、Simulator） | H.264、HEVC 由 Kernarium 的 Codec2 V4L2 → virtio-video → VideoToolbox；AAC 由 Kernarium 的 vendor Codec2 store 經 vsock 5558 交給 AudioToolbox（LC、HE、ELD 解碼，LC／HE 編碼，raw 與 ADTS）。映像不再含 FDK AAC、xHE-AAC、IAMF 與 H.264／HEVC 軟體編解碼器，藍牙 A2DP 不提供 AAC（Simulator 沒有 virtio-video，因此沒有 H.264／HEVC） |
 | ClearKey 播放（MediaDrm → MediaCrypto → MediaCodec） | ✅ Mac／🟡 iOS | 以 CENC 加密的 H.264 測試影片驗證：正確金鑰 60 個樣本全部解密並經硬體解碼器出正確畫面，錯誤金鑰解碼失敗。Simulator 沒有 H.264 解碼器，iOS 待實機 |
-| 全螢幕影片的 iOS 子母畫面 | 🟡 | 採方案 B（`docs/pip.md`）：composer 認出硬解的影片圖層交給 iOS 直接顯示（前景省 GPU 合成），背景時 guest 進入「只有影片」模式、hwui 停止繪圖、host GPU 閘門停泊，子母畫面用解碼器的畫面；5 個階段，尚未開始 |
+| 全螢幕影片的 iOS 子母畫面 | 🟡 | 採方案 B（`docs/pip.md`）：composer 認出硬解的影片圖層交給 iOS 直接顯示（前景省 GPU 合成），背景時 guest 進入「只有影片」模式、hwui 停止繪圖、host GPU 閘門停泊，子母畫面用解碼器的畫面；5 個階段；階段 1（影子辨識）✅ Mac：98.9% 的影片圖層對到解碼畫面 |
 | 通知 | ✅ Mac／🟡 iOS | 本機通知交給 UNUserNotificationCenter（前景也顯示），點通知打開 app；推播需要伺服器把 FCM 轉成 APNs |
 | 震動 | ✅ Mac／🟡 iOS | vendor Vibrator HAL（範例 vibrator 加上 host 轉送）經 vsock 5559 交給 Andarium，Core Haptics 播放時長、強度與 6 種預設效果；沒有 Taptic Engine 的裝置不連線 |
 | 背景執行 | ⚪ | Andarium 在背景時 iOS 會暫停 guest；背景音訊與 Now Playing |
