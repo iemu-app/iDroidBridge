@@ -2,8 +2,9 @@
 package org.idroid.webview;
 
 /**
- * A WebView's settings. JavaScript and the user agent reach the device's web
- * view; the others keep what the application set, which it reads back.
+ * A WebView's settings. JavaScript, the user agent and whether pages open
+ * windows reach the device's web view; the others keep what the application
+ * set, which it reads back.
  */
 final class Settings extends BaseSettings {
     private final Runnable mChanged;
@@ -118,9 +119,17 @@ final class Settings extends BaseSettings {
     @Override public boolean getBlockNetworkLoads() { return mBlockNetworkLoads; }
     @Override public void setMediaPlaybackRequiresUserGesture(boolean require) { mMediaGesture = require; }
     @Override public boolean getMediaPlaybackRequiresUserGesture() { return mMediaGesture; }
-    @Override public void setSupportMultipleWindows(boolean support) { mMultipleWindows = support; }
+    @Override public void setSupportMultipleWindows(boolean support) {
+        if (mMultipleWindows == support) return;
+        mMultipleWindows = support;
+        mChanged.run();
+    }
     @Override public boolean supportMultipleWindows() { return mMultipleWindows; }
-    @Override public void setJavaScriptCanOpenWindowsAutomatically(boolean flag) { mJavaScriptOpensWindows = flag; }
+    @Override public void setJavaScriptCanOpenWindowsAutomatically(boolean flag) {
+        if (mJavaScriptOpensWindows == flag) return;
+        mJavaScriptOpensWindows = flag;
+        mChanged.run();
+    }
     @Override public boolean getJavaScriptCanOpenWindowsAutomatically() { return mJavaScriptOpensWindows; }
     @Override public void setSaveFormData(boolean save) { mSaveForm = save; }
     @Override public boolean getSaveFormData() { return mSaveForm; }

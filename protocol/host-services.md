@@ -263,7 +263,7 @@ Android 的 WebView 由裝置的 web view 顯示（`docs/webview.md`）。WebVie
 | `webview.html` | guest → host | `id`、可省略的 `base`；body 是 UTF-8 的頁面 | `loadData`、`loadDataWithBaseURL` |
 | `webview.navigate` | guest → host | `id`、`action`：`back`、`forward`、`reload`、`stop` | |
 | `webview.eval` | guest → host | `id`、`req`；body 是腳本 | `evaluateJavascript`，以 `webview.result` 回答 |
-| `webview.settings` | guest → host | `id`、`js`、可省略的 `ua` | JavaScript 開關與 app 設的 user agent |
+| `webview.settings` | guest → host | `id`、`js`、可省略的 `ua`、`windows`、`popups`、`console` | JavaScript 開關與 app 設的 user agent；`windows`、`popups` 是 `supportMultipleWindows`、`javaScriptCanOpenWindowsAutomatically`；`console` 表示 app 的 `WebChromeClient` 讀 console（host 才注入 console 的掛鉤） |
 | `webview.decided` | guest → host | `req`、`override` | app 對 `webview.decide` 的回答：`override` 為 true 時 web view 不前往 |
 | `webview.state` | host → guest | `id`、`url`、`title`、`progress`（0–100）、`back`、`forward`、`loading` | 頁面狀態有變時送出，供 getter 與 `WebChromeClient` 的標題、進度 |
 | `webview.page` | host → guest | `id`、`finished`、`url` | 主框架的新文件生效（commit）或載入完成（`onPageStarted`、`onPageFinished`）；與 Chromium 的 WebView 一樣在 commit 時開始，app 在 `onPageStarted` 用 `evaluateJavascript` 注入的腳本才會進到新文件 |
@@ -289,5 +289,30 @@ Android 的 WebView 由裝置的 web view 顯示（`docs/webview.md`）。WebVie
 | `webview.listener.remove` | guest → host | `id`、`name` | 之後的文件沒有這個物件；已有的物件還在，但送的訊息都丟掉 |
 | `webview.message` | host → guest | `id`、`name`、`origin`、`main`、`reply`；body 是訊息 | 頁面在物件上 `postMessage`；host 已依 frame 實際的 origin 檢查過規則。`origin` 是 app 的 `sourceOrigin`（opaque、`file:`、`content:` 是 `null`），`main` 表示主框架，`reply` 指名送訊息的物件（每個文件的每個物件一個）。guest 在 app 的主執行緒呼叫 listener；已移除的 listener 不呼叫 |
 | `webview.reply` | guest → host | `id`、`reply`；body 是訊息 | `JavaScriptReplyProxy.postMessage`：物件的 `onmessage` 與 listener 收到 `{data, ports: []}`；文件已換掉或 listener 已移除就丟棄 |
+| `webview.frame.post` | guest → host | `id`、`origin`（`*` 是任何 origin）、`ports`；body 是訊息 | `postWebMessage`：主框架的 window 收到 origin 為空字串的 `MessageEvent`。`ports` 每個指名 app 留下的那一端；host 在隔離的 world 建 `MessageChannel`，一端交給頁面 |
+| `webview.port.post` | guest → host | `id`、`port`、`ports`；body 是訊息 | app 在自己那一端 `postMessage`（`ports` 同上） |
+| `webview.port.close` | guest → host | `id`、`port` | app 關掉自己那一端 |
+| `webview.port.message` | host → guest | `id`、`port`；body 是訊息 | 頁面在它那一端送的訊息，交給 app 那一端的 `WebMessageCallback`；非字串的資料轉成字串 |
+| `webview.console` | host → guest | `id`、`level`（`log`、`debug`、`warn`、`error`）、`source`、`line`；body 是訊息 | console 訊息與未捕捉的例外，只在 `console` 設定開啟時；每秒最多 200 則 |
+| `webview.httperror` | host → guest | `id`、`url`、`main`、`status`、`reason`、`mime`、`headers` | 框架的文件回應 400 以上（`onReceivedHttpError`）；WKWebView 看不到子資源的回應 |
+| `webview.scroll` | host → guest | `id`、`x`、`y`、`cw`、`ch`、`w`、`h`、`zoom` | 捲動位置、內容與 view 的大小（point）與縮放，每秒最多約 30 次、有變才送；guest 換成 view 的像素設 `getScrollX/Y` 並呼叫 `onScrollChanged` |
+| `webview.scrollto` | guest → host | `id`、`x`、`y`（point） | app 捲動 WebView（`scrollTo`、`pageUp`／`pageDown`） |
+| `webview.auth` | host → guest | `id`、`req`、`host`、`realm` | 伺服器要帳密（`onReceivedHttpAuthRequest`）；host 最多等 60 秒 |
+| `webview.auth.answer` | guest → host | `req`、可省略的 `user`、`password` | 沒有帳密時頁面顯示伺服器拒絕時送的內容 |
+| `webview.ssl` | host → guest | `id`、`req`、`url`、`error`（`SslError` 的代碼）；body 是憑證（DER） | 裝置不信任的憑證（`onReceivedSslError`）；host 最多等 60 秒 |
+| `webview.ssl.answer` | guest → host | `req`、`proceed` | 放行的憑證（主機、port 與憑證雜湊）對這個 app 一直有效，直到 `webview.ssl.clear` |
+| `webview.ssl.clear` | guest → host | `id` | `clearSslPreferences` |
+| `webview.certificate` | host → guest | `id`；body 是主框架的憑證（DER），沒有就是空的 | 換頁時有變才送，給 `getCertificate` |
+| `webview.find` | guest → host | `id`；body 是要找的文字 | `findAllAsync`：主框架裡不分大小寫找可見的文字，最多 1000 個，以 CSS Custom Highlight API 標示，捲到目前那一個 |
+| `webview.find.next`、`webview.find.clear` | guest → host | `id`、`forward` | `findNext`、`clearMatches` |
+| `webview.found` | host → guest | `id`、`active`、`count` | `FindListener.onFindResultReceived`（`active` 從 0 起） |
+| `webview.print` | guest → host | `id`、`req`、`width`、`height`（point） | `createPrintDocumentAdapter` 的 `onWrite`：host 以列印格式把頁面排在這個大小的紙上（邊界半吋） |
+| `webview.printed` | host → guest | `req`、可省略的 `failed`；body 是 PDF | |
+| `webview.window` | host → guest | `id`、`window`、`url`、`gesture`、`dialog` | 頁面開了視窗而 app 支援多視窗：host 先建好它的 web view，app 的 `onCreateWindow` 交出一個 WebView 就以 `webview.window.adopt` 讓它顯示，否則 `webview.window.decline`；host 等 10 秒 |
+| `webview.window.adopt` | guest → host | `id`、`window` | WebView `id` 改顯示那個視窗（只限開它的頁面所屬的 app） |
+| `webview.window.decline` | guest → host | `window` | |
+| `webview.close` | host → guest | `id` | 頁面關閉自己的視窗（`onCloseWindow`） |
+| `webview.longpress` | host → guest | `id`、`req`、`type`、`extra`、`href`、`src`、`title` | 長按連結或圖片：guest 設好 `getHitTestResult` 與 `requestFocusNodeHref`／`requestImageRef` 的值後 `performLongClick` |
+| `webview.longpress.answer` | guest → host | `req`、`handled` | app 處理了就不顯示裝置的選單；host 最多等 1 秒 |
 
 host 重新連上時，guest 為每個還在的 WebView 再送一次 `webview.create`，provider 重送設定、JS 物件、文件開始腳本與 listener 並重新載入目前的網址，`WebViewRelay` 也重新要求 cookie。

@@ -13,6 +13,7 @@ import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.net.http.SslCertificate;
+import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -37,6 +38,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeProvider;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
+import android.webkit.ConsoleMessage;
 import android.webkit.DownloadListener;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -70,6 +72,7 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executor;
+import java.util.function.BiConsumer;
 
 /**
  * One Android WebView, shown with a web view of the device. A SurfaceView
@@ -113,6 +116,24 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     /** The scripts and message listeners AndroidX WebKit has the WebView inject. */
     private final Injection mInjection;
     private InvocationHandler mCompat;
+    /** The WebView's message channels. */
+    private final Ports mPorts = new Ports(this::call);
+    /** Where the page is scrolled and how large it is, as last reported, in the device's points:
+     * x, y, content width and height, view width and height, zoom. */
+    private double[] mScroll;
+    /** A report of the page's scrolling is being applied to the view, not asked of the device. */
+    private boolean mApplyingScroll;
+    private SslCertificate mCertificate;
+    private WebView.FindListener mFindListener;
+    /** PDFs the device makes for printing, by request. */
+    private final SparseArray<BiConsumer<byte[], String>> mPrints = new SparseArray<>();
+    /** What the last long press was on. */
+    private WebView.HitTestResult mHitTest;
+    private String mHitHref = "";
+    private String mHitSrc = "";
+    private String mHitTitle = "";
+    /** The windows the application shows, as its WebChromeClient's onCreateWindow hands them over. */
+    private final Handler mWindows = new Handler(Looper.getMainLooper(), this::onWindowCreated);
 
     // The page as last reported.
     private String mUrl;
@@ -176,6 +197,9 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     private void sendSettings() {
         Bundle extras = new Bundle();
         extras.putBoolean("js", mSettings.javaScript());
+        extras.putBoolean("windows", mSettings.supportMultipleWindows());
+        extras.putBoolean("popups", mSettings.getJavaScriptCanOpenWindowsAutomatically());
+        extras.putBoolean("console", readsConsole(mChrome));
         String agent = mSettings.userAgentOverride();
         if (agent != null) extras.putString("ua", agent);
         call("settings", extras);
@@ -315,6 +339,19 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
             extras.putBundle("headers", headers);
         }
         call("load", extras);
+    }
+
+    /** Whether the client reads the pages' console: the device reports it only then. */
+    private static boolean readsConsole(WebChromeClient chrome) {
+        if (chrome == null) return false;
+        try {
+            Class<?> type = chrome.getClass();
+            return type.getMethod("onConsoleMessage", ConsoleMessage.class).getDeclaringClass() != WebChromeClient.class
+                    || type.getMethod("onConsoleMessage", String.class, int.class, String.class)
+                            .getDeclaringClass() != WebChromeClient.class;
+        } catch (NoSuchMethodException e) {
+            return true;
+        }
     }
 
     /** Whether the client answers requests itself: most leave Android's to the network. */
@@ -465,16 +502,54 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
         return mProgress;
     }
 
+    /** The page's CSS pixels, as reported; the view's size before the first report. */
     @Override
     public int getContentHeight() {
+        if (mScroll != null && mScroll[6] > 0) return (int) (mScroll[3] / mScroll[6]);
         float density = mContext.getResources().getDisplayMetrics().density;
         return (int) (mWebView.getHeight() / density);
     }
 
     @Override
     public int getContentWidth() {
+        if (mScroll != null && mScroll[6] > 0) return (int) (mScroll[2] / mScroll[6]);
         float density = mContext.getResources().getDisplayMetrics().density;
         return (int) (mWebView.getWidth() / density);
+    }
+
+    /** The view's pixels per point of the device's web view. */
+    private double pixelsPerPoint() {
+        if (mScroll == null || mScroll[4] <= 0) return 1;
+        return mWebView.getWidth() / mScroll[4];
+    }
+
+    /** Scrolls the page on the device to the view's pixels `x`, `y`. */
+    private void scrollDevice(int x, int y) {
+        double scale = pixelsPerPoint();
+        Bundle extras = new Bundle();
+        extras.putDouble("x", x / scale);
+        extras.putDouble("y", y / scale);
+        call("scrollto", extras);
+    }
+
+    /** A report of the page's scrolling: the view scrolls with it, which its listeners see. */
+    private void scrolled(Bundle data) {
+        mScroll = new double[] {data.getDouble("x"), data.getDouble("y"), data.getDouble("cw"), data.getDouble("ch"),
+                data.getDouble("w"), data.getDouble("h"), data.getDouble("zoom")};
+        double scale = pixelsPerPoint();
+        int x = (int) Math.round(mScroll[0] * scale);
+        int y = (int) Math.round(mScroll[1] * scale);
+        int oldX = mWebView.getScrollX();
+        int oldY = mWebView.getScrollY();
+        if (x == oldX && y == oldY) return;
+        mApplyingScroll = true;
+        try {
+            mPrivate.setScrollXRaw(x);
+            mPrivate.setScrollYRaw(y);
+            mPrivate.onScrollChanged(x, y, oldX, oldY);
+        } finally {
+            mApplyingScroll = false;
+        }
     }
 
     @Override
@@ -494,7 +569,9 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
 
     @Override
     public void setWebChromeClient(WebChromeClient client) {
+        boolean console = readsConsole(mChrome);
         mChrome = client;
+        if (readsConsole(client) != console) sendSettings();
     }
 
     @Override
@@ -514,7 +591,7 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
 
     @Override
     public WebView.HitTestResult getHitTestResult() {
-        return new WebView.HitTestResult();
+        return mHitTest != null ? mHitTest : new WebView.HitTestResult();
     }
 
     @Override
@@ -524,12 +601,22 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
 
     @Override
     public void requestFocusNodeHref(Message hrefMsg) {
-        if (hrefMsg != null) hrefMsg.sendToTarget();
+        if (hrefMsg == null) return;
+        Bundle data = hrefMsg.getData();
+        data.putString("url", mHitHref);
+        data.putString("title", mHitTitle);
+        data.putString("src", mHitSrc);
+        hrefMsg.setData(data);
+        hrefMsg.sendToTarget();
     }
 
     @Override
     public void requestImageRef(Message msg) {
-        if (msg != null) msg.sendToTarget();
+        if (msg == null) return;
+        Bundle data = msg.getData();
+        data.putString("url", mHitSrc);
+        msg.setData(data);
+        msg.sendToTarget();
     }
 
     @Override
@@ -544,7 +631,107 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
 
     @Override
     public WebMessagePort[] createWebMessageChannel() {
-        return new WebMessagePort[0];
+        return mPorts.channel();
+    }
+
+    @Override
+    public void postMessageToMainFrame(WebMessage message, Uri targetOrigin) {
+        if (message != null) mPorts.postToFrame(message, targetOrigin);
+    }
+
+    @Override
+    public SslCertificate getCertificate() {
+        return mCertificate;
+    }
+
+    @Override
+    public void clearSslPreferences() {
+        call("sslclear", new Bundle());
+    }
+
+    @Override
+    public void setFindListener(WebView.FindListener listener) {
+        mFindListener = listener;
+    }
+
+    @Override
+    public void findAllAsync(String find) {
+        Bundle extras = new Bundle();
+        extras.putString("text", find == null ? "" : find);
+        call("find", extras);
+    }
+
+    /** Android's synchronous find counts nothing; the listener hears the result. */
+    @Override
+    public int findAll(String find) {
+        findAllAsync(find);
+        return 0;
+    }
+
+    @Override
+    public void findNext(boolean forward) {
+        Bundle extras = new Bundle();
+        extras.putBoolean("forward", forward);
+        call("findnext", extras);
+    }
+
+    @Override
+    public void clearMatches() {
+        call("findclear", new Bundle());
+    }
+
+    @Override
+    public PrintDocumentAdapter createPrintDocumentAdapter(String documentName) {
+        return new Printing(documentName, (width, height, written) -> mMain.post(() -> {
+            if (mId < 0) {
+                written.accept(null, "no WebView");
+                return;
+            }
+            int request = mNextRequest++;
+            mPrints.put(request, written);
+            Bundle extras = new Bundle();
+            extras.putInt("req", request);
+            extras.putDouble("width", width);
+            extras.putDouble("height", height);
+            call("print", extras);
+        }));
+    }
+
+    @Override
+    public boolean pageUp(boolean top) {
+        if (mScroll == null) return false;
+        scrollDevice(mWebView.getScrollX(), top ? 0 : Math.max(0, mWebView.getScrollY() - mWebView.getHeight()));
+        return true;
+    }
+
+    @Override
+    public boolean pageDown(boolean bottom) {
+        if (mScroll == null) return false;
+        int end = (int) Math.round(mScroll[3] * pixelsPerPoint()) - mWebView.getHeight();
+        scrollDevice(mWebView.getScrollX(), bottom ? end : Math.min(end, mWebView.getScrollY() + mWebView.getHeight()));
+        return true;
+    }
+
+    /** The WebView an application's onCreateWindow handed over shows the page's window. */
+    private boolean onWindowCreated(Message message) {
+        int window = message.arg1;
+        WebView child = message.obj instanceof WebView.WebViewTransport
+                ? ((WebView.WebViewTransport) message.obj).getWebView() : null;
+        Object provider = child == null ? null : child.getWebViewProvider();
+        if (provider instanceof Provider && provider != this && ((Provider) provider).mId >= 0) {
+            Bundle extras = new Bundle();
+            extras.putInt("window", window);
+            ((Provider) provider).call("adopt", extras);
+        } else {
+            declineWindow(window);
+        }
+        return true;
+    }
+
+    private void declineWindow(int window) {
+        Bundle extras = new Bundle();
+        extras.putInt("window", window);
+        call("decline", extras);
     }
 
     // What the device's web view does on its own, or iDroid does not offer yet.
@@ -553,7 +740,6 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     @Override public boolean overlayHorizontalScrollbar() { return false; }
     @Override public boolean overlayVerticalScrollbar() { return false; }
     @Override public int getVisibleTitleHeight() { return 0; }
-    @Override public SslCertificate getCertificate() { return null; }
     @Override public void setCertificate(SslCertificate certificate) {}
     @Override public void savePassword(String host, String username, String password) {}
     @Override public void setHttpAuthUsernamePassword(String host, String realm, String username, String password) {}
@@ -609,10 +795,7 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
         if (callback != null) mMain.post(() -> callback.onReceiveValue(null));
     }
     @Override public boolean isPrivateBrowsingEnabled() { return false; }
-    @Override public boolean pageUp(boolean top) { return false; }
-    @Override public boolean pageDown(boolean bottom) { return false; }
     @Override public void clearView() {}
-    @Override public PrintDocumentAdapter createPrintDocumentAdapter(String documentName) { return null; }
     @Override public void setInitialScale(int scaleInPercent) {}
     @Override public void invokeZoomPicker() {}
     @Override public Bitmap getFavicon() { return null; }
@@ -626,13 +809,7 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     @Override public void clearCache(boolean includeDiskFiles) {}
     @Override public void clearFormData() {}
     @Override public void clearHistory() {}
-    @Override public void clearSslPreferences() {}
-    @Override public void setFindListener(WebView.FindListener listener) {}
-    @Override public void findNext(boolean forward) {}
-    @Override public int findAll(String find) { return 0; }
-    @Override public void findAllAsync(String find) {}
     @Override public boolean showFindDialog(String text, boolean showIme) { return false; }
-    @Override public void clearMatches() {}
     @Override public WebViewRenderProcess getWebViewRenderProcess() { return null; }
     @Override public void setWebViewRenderProcessClient(Executor executor, WebViewRenderProcessClient client) {}
     @Override public WebViewRenderProcessClient getWebViewRenderProcessClient() { return null; }
@@ -646,7 +823,6 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     @Override public void removeJavascriptInterface(String interfaceName) {
         if (mInterfaces.remove(interfaceName) != null) sendInterfaces();
     }
-    @Override public void postMessageToMainFrame(WebMessage message, Uri targetOrigin) {}
     @Override public void setMapTrackballToArrowKeys(boolean setMap) {}
     @Override public void flingScroll(int vx, int vy) {}
     @Override public View getZoomControls() { return null; }
@@ -775,10 +951,132 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
             case Host.MESSAGE:
                 mInjection.deliver(data);
                 break;
+            case Host.PORT_MESSAGE:
+                mPorts.deliver(data);
+                break;
+            case Host.CONSOLE:
+                console(data);
+                break;
+            case Host.HTTP_ERROR:
+                if (mClient != null) {
+                    Map<String, String> headers = new HashMap<>();
+                    Bundle given = data.getBundle("headers");
+                    if (given != null) for (String name : given.keySet()) headers.put(name, given.getString(name));
+                    try {
+                        mClient.onReceivedHttpError(mWebView,
+                                new Request(Local.guest(data.getString("url")), data.getBoolean("main"), "GET", null),
+                                new WebResourceResponse(data.getString("mime", ""), null, data.getInt("status"),
+                                        data.getString("reason", "Error"), headers, null));
+                    } catch (IllegalArgumentException e) {
+                        Log.w(Host.TAG, "onReceivedHttpError: " + e);
+                    }
+                }
+                break;
+            case Host.SCROLL:
+                scrolled(data);
+                break;
+            case Host.AUTH: {
+                Questions.Auth handler = new Questions.Auth(this::call, data.getInt("req"));
+                if (mClient != null) {
+                    mClient.onReceivedHttpAuthRequest(mWebView, handler, data.getString("host"),
+                            data.getString("realm"));
+                } else {
+                    handler.cancel();
+                }
+                break;
+            }
+            case Host.SSL: {
+                Questions.Ssl handler = new Questions.Ssl(this::call, data.getInt("req"));
+                SslCertificate certificate = Questions.certificate(data.getByteArray("certificate"));
+                if (mClient != null && certificate != null) {
+                    mClient.onReceivedSslError(mWebView, handler,
+                            new SslError(data.getInt("error"), certificate, data.getString("url")));
+                } else {
+                    handler.cancel();
+                }
+                break;
+            }
+            case Host.CERTIFICATE:
+                mCertificate = Questions.certificate(data.getByteArray("certificate"));
+                break;
+            case Host.FOUND:
+                if (mFindListener != null) {
+                    mFindListener.onFindResultReceived(data.getInt("active"), data.getInt("count"), true);
+                }
+                break;
+            case Host.PRINTED: {
+                int request = data.getInt("req");
+                BiConsumer<byte[], String> written = mPrints.get(request);
+                mPrints.remove(request);
+                byte[] pdf = data.getByteArray("pdf");
+                if (written != null) written.accept(pdf, pdf == null ? "the page could not be laid out" : null);
+                break;
+            }
+            case Host.WINDOW: {
+                int window = data.getInt("window");
+                boolean shown = false;
+                if (mChrome != null) {
+                    WebView.WebViewTransport transport = mWebView.new WebViewTransport();
+                    Message created = Message.obtain(mWindows, 0, window, 0, transport);
+                    shown = mChrome.onCreateWindow(mWebView, data.getBoolean("dialog"), data.getBoolean("gesture"),
+                            created);
+                }
+                if (!shown) declineWindow(window);
+                break;
+            }
+            case Host.CLOSE:
+                if (mChrome != null) mChrome.onCloseWindow(mWebView);
+                break;
+            case Host.LONG_PRESS: {
+                WebView.HitTestResult hit = new WebView.HitTestResult();
+                hit.setType(data.getInt("type"));
+                String extra = data.getString("extra", "");
+                hit.setExtra(extra.isEmpty() ? null : Local.guest(extra));
+                mHitTest = hit;
+                mHitHref = Local.guest(data.getString("href", ""));
+                mHitSrc = Local.guest(data.getString("src", ""));
+                mHitTitle = data.getString("title", "");
+                boolean handled = mWebView.performLongClick();
+                Bundle extras = new Bundle();
+                extras.putInt("req", data.getInt("req"));
+                extras.putBoolean("handled", handled);
+                call("longpressanswer", extras);
+                break;
+            }
             default:
                 return false;
         }
         return true;
+    }
+
+    /** A console message of the page, for a client that reads them; Android logs what it leaves. */
+    private void console(Bundle data) {
+        ConsoleMessage.MessageLevel level;
+        int priority;
+        switch (data.getString("level", "log")) {
+            case "debug":
+                level = ConsoleMessage.MessageLevel.DEBUG;
+                priority = Log.DEBUG;
+                break;
+            case "warn":
+                level = ConsoleMessage.MessageLevel.WARNING;
+                priority = Log.WARN;
+                break;
+            case "error":
+                level = ConsoleMessage.MessageLevel.ERROR;
+                priority = Log.ERROR;
+                break;
+            default:
+                level = ConsoleMessage.MessageLevel.LOG;
+                priority = Log.INFO;
+                break;
+        }
+        String message = data.getString("message", "");
+        String source = Local.guest(data.getString("source", ""));
+        int line = data.getInt("line");
+        if (mChrome != null && mChrome.onConsoleMessage(new ConsoleMessage(message, source, line, level))) return;
+        Log.println(priority, "chromium", "[INFO:CONSOLE(" + line + ")] \"" + message + "\", source: " + source
+                + " (" + line + ")");
     }
 
     /** What a page's request for a URL the guest serves reads of this WebView, from its own thread. */
@@ -851,7 +1149,17 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
         return mPrivate.super_setFrame(left, top, right, bottom);
     }
     @Override public void onSizeChanged(int w, int h, int ow, int oh) {}
-    @Override public void onScrollChanged(int l, int t, int oldl, int oldt) {}
+    /**
+     * The view scrolled: the SurfaceView moves with it so that the region
+     * stays put, and a scroll the application made reaches the page.
+     */
+    @Override public void onScrollChanged(int l, int t, int oldl, int oldt) {
+        if (mSurface != null) {
+            mSurface.setTranslationX(l);
+            mSurface.setTranslationY(t);
+        }
+        if (!mApplyingScroll && mScroll != null) scrollDevice(l, t);
+    }
     @Override public boolean dispatchKeyEvent(KeyEvent event) { return mPrivate.super_dispatchKeyEvent(event); }
     @Override public boolean onTouchEvent(MotionEvent ev) { return false; }
     @Override public boolean onHoverEvent(MotionEvent event) { return mPrivate.super_onHoverEvent(event); }
@@ -875,10 +1183,16 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
 
     // ---- ScrollDelegate: the page scrolls on the device ----
 
-    @Override public int computeHorizontalScrollRange() { return mWebView.getWidth(); }
-    @Override public int computeHorizontalScrollOffset() { return 0; }
-    @Override public int computeVerticalScrollRange() { return mWebView.getHeight(); }
-    @Override public int computeVerticalScrollOffset() { return 0; }
+    @Override public int computeHorizontalScrollRange() {
+        return mScroll == null ? mWebView.getWidth()
+                : Math.max(mWebView.getWidth(), (int) Math.round(mScroll[2] * pixelsPerPoint()));
+    }
+    @Override public int computeHorizontalScrollOffset() { return mWebView.getScrollX(); }
+    @Override public int computeVerticalScrollRange() {
+        return mScroll == null ? mWebView.getHeight()
+                : Math.max(mWebView.getHeight(), (int) Math.round(mScroll[3] * pixelsPerPoint()));
+    }
+    @Override public int computeVerticalScrollOffset() { return mWebView.getScrollY(); }
     @Override public int computeVerticalScrollExtent() { return mWebView.getHeight(); }
     @Override public void computeScroll() {}
 }

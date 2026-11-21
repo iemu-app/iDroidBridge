@@ -29,6 +29,18 @@ final class Host {
     static final int REQUEST = 9;
     static final int CANCEL = 10;
     static final int MESSAGE = 11;
+    static final int PORT_MESSAGE = 12;
+    static final int CONSOLE = 13;
+    static final int HTTP_ERROR = 14;
+    static final int SCROLL = 15;
+    static final int AUTH = 16;
+    static final int SSL = 17;
+    static final int CERTIFICATE = 18;
+    static final int FOUND = 19;
+    static final int PRINTED = 20;
+    static final int WINDOW = 21;
+    static final int CLOSE = 22;
+    static final int LONG_PRESS = 23;
 
     private Host() {}
 

@@ -55,6 +55,24 @@ public final class WebViewRelay extends ContentProvider {
     static final int CANCEL = 10;
     /** A page posted on an object of the application's message listener (AndroidX addWebMessageListener). */
     static final int MESSAGE = 11;
+    /** The page posted on its end of a channel whose other end the application keeps. */
+    static final int PORT_MESSAGE = 12;
+    static final int CONSOLE = 13;
+    static final int HTTP_ERROR = 14;
+    /** Where the page is scrolled and how large it is. */
+    static final int SCROLL = 15;
+    /** A server asks for credentials; the application answers ("authanswer"). */
+    static final int AUTH = 16;
+    /** The device does not trust a certificate; the application answers ("sslanswer"). */
+    static final int SSL = 17;
+    static final int CERTIFICATE = 18;
+    static final int FOUND = 19;
+    static final int PRINTED = 20;
+    /** The page opened a window; the application shows it ("adopt") or not ("decline"). */
+    static final int WINDOW = 21;
+    static final int CLOSE = 22;
+    /** A long press; the application says whether it took it ("longpressanswer"). */
+    static final int LONG_PRESS = 23;
 
     /** Region ids of WebViews, above those test applications use. */
     private static final AtomicInteger sNextId = new AtomicInteger(0x10000);
@@ -77,6 +95,10 @@ public final class WebViewRelay extends ContentProvider {
     private static final Map<Integer, int[]> sRequests = new ConcurrentHashMap<>();
     /** The host's number of a page's request for a URL the guest serves: the view that answers it. */
     private static final Map<Integer, Integer> sLoads = new ConcurrentHashMap<>();
+    /** The host's questions to an application (credentials, a certificate, a long press): the view asked. */
+    private static final Map<Integer, Integer> sQuestions = new ConcurrentHashMap<>();
+    /** The windows pages opened, by the host's number: the view that opened each. */
+    private static final Map<Integer, Integer> sWindows = new ConcurrentHashMap<>();
     /** Each application's cookies as the host last sent them, by Linux user. */
     private static final Map<Integer, JSONArray> sCookies = new ConcurrentHashMap<>();
     /** The first copy of an application's cookies, until it arrives. */
@@ -189,7 +211,8 @@ public final class WebViewRelay extends ContentProvider {
                 }
                 case "settings": {
                     JSONObject header = Frame.header("webview.settings").put("id", id)
-                            .put("js", in.getBoolean("js", false));
+                            .put("js", in.getBoolean("js", false)).put("windows", in.getBoolean("windows"))
+                            .put("popups", in.getBoolean("popups")).put("console", in.getBoolean("console"));
                     String agent = in.getString("ua");
                     if (agent != null) header.put("ua", agent);
                     link.send(header, null);
@@ -259,6 +282,83 @@ public final class WebViewRelay extends ContentProvider {
                     link.send(Frame.header("webview.reply").put("id", id).put("reply", in.getInt("reply")),
                             in.getString("message", "").getBytes(StandardCharsets.UTF_8));
                     break;
+                case "framepost":
+                    link.send(Frame.header("webview.frame.post").put("id", id)
+                            .put("origin", in.getString("origin", "*")).put("ports", strings(in, "ports")),
+                            in.getString("message", "").getBytes(StandardCharsets.UTF_8));
+                    break;
+                case "portpost":
+                    link.send(Frame.header("webview.port.post").put("id", id).put("port", in.getString("port", ""))
+                            .put("ports", strings(in, "ports")),
+                            in.getString("message", "").getBytes(StandardCharsets.UTF_8));
+                    break;
+                case "portclose":
+                    link.send(Frame.header("webview.port.close").put("id", id).put("port", in.getString("port", "")),
+                            null);
+                    break;
+                case "scrollto":
+                    link.send(Frame.header("webview.scrollto").put("id", id).put("x", in.getDouble("x"))
+                            .put("y", in.getDouble("y")), null);
+                    break;
+                case "authanswer": {
+                    int request = in.getInt("req");
+                    if (!sQuestions.remove(request, id)) return null;
+                    JSONObject header = Frame.header("webview.auth.answer").put("req", request);
+                    String user = in.getString("user");
+                    if (user != null) header.put("user", user).put("password", in.getString("password", ""));
+                    link.send(header, null);
+                    break;
+                }
+                case "sslanswer": {
+                    int request = in.getInt("req");
+                    if (!sQuestions.remove(request, id)) return null;
+                    link.send(Frame.header("webview.ssl.answer").put("req", request)
+                            .put("proceed", in.getBoolean("proceed")), null);
+                    break;
+                }
+                case "sslclear":
+                    link.send(Frame.header("webview.ssl.clear").put("id", id), null);
+                    break;
+                case "find":
+                    link.send(Frame.header("webview.find").put("id", id),
+                            in.getString("text", "").getBytes(StandardCharsets.UTF_8));
+                    break;
+                case "findnext":
+                    link.send(Frame.header("webview.find.next").put("id", id)
+                            .put("forward", in.getBoolean("forward", true)), null);
+                    break;
+                case "findclear":
+                    link.send(Frame.header("webview.find.clear").put("id", id), null);
+                    break;
+                case "print": {
+                    int request = sNextRequest.getAndIncrement();
+                    sRequests.put(request, new int[] {id, in.getInt("req")});
+                    link.send(Frame.header("webview.print").put("id", id).put("req", request)
+                            .put("width", in.getDouble("width")).put("height", in.getDouble("height")), null);
+                    break;
+                }
+                case "adopt": {
+                    // Only a WebView of the application whose page opened the window shows it.
+                    int window = in.getInt("window", -1);
+                    Integer opener = sWindows.get(window);
+                    View owner = opener == null ? null : sViews.get(opener);
+                    if (owner == null || owner.uid != uid || !sWindows.remove(window, opener)) return null;
+                    link.send(Frame.header("webview.window.adopt").put("id", id).put("window", window), null);
+                    break;
+                }
+                case "decline": {
+                    int window = in.getInt("window", -1);
+                    if (!sWindows.remove(window, id)) return null;
+                    link.send(Frame.header("webview.window.decline").put("window", window), null);
+                    break;
+                }
+                case "longpressanswer": {
+                    int request = in.getInt("req");
+                    if (!sQuestions.remove(request, id)) return null;
+                    link.send(Frame.header("webview.longpress.answer").put("req", request)
+                            .put("handled", in.getBoolean("handled")), null);
+                    break;
+                }
                 default:
                     return null;
             }
@@ -267,6 +367,14 @@ public final class WebViewRelay extends ContentProvider {
             return null;
         }
         return out;
+    }
+
+    /** A string array of a call as JSON. */
+    private static JSONArray strings(Bundle in, String key) {
+        JSONArray values = new JSONArray();
+        String[] given = in.getStringArray(key);
+        if (given != null) for (String value : given) values.put(value);
+        return values;
     }
 
     /** A call's origin rules (Origins in the provider) as JSON. */
@@ -282,6 +390,8 @@ public final class WebViewRelay extends ContentProvider {
         if (sViews.remove(id) == null) return;
         sRequests.values().removeIf(request -> request[0] == id);
         sLoads.values().removeIf(view -> view == id);
+        sQuestions.values().removeIf(view -> view == id);
+        sWindows.values().removeIf(view -> view == id);
         try {
             link.send(Frame.header("webview.destroy").put("id", id), null);
         } catch (JSONException e) {
@@ -392,6 +502,106 @@ public final class WebViewRelay extends ContentProvider {
                 data.putInt("reply", header.optInt("reply"));
                 data.putString("message", new String(frame.body, StandardCharsets.UTF_8));
                 break;
+            case "webview.port.message":
+                what = PORT_MESSAGE;
+                id = header.optInt("id", -1);
+                data.putString("port", header.optString("port"));
+                data.putString("message", new String(frame.body, StandardCharsets.UTF_8));
+                break;
+            case "webview.console":
+                what = CONSOLE;
+                id = header.optInt("id", -1);
+                data.putString("level", header.optString("level", "log"));
+                data.putString("source", header.optString("source"));
+                data.putInt("line", header.optInt("line"));
+                data.putString("message", new String(frame.body, StandardCharsets.UTF_8));
+                break;
+            case "webview.httperror": {
+                what = HTTP_ERROR;
+                id = header.optInt("id", -1);
+                data.putString("url", header.optString("url"));
+                data.putBoolean("main", header.optBoolean("main"));
+                data.putInt("status", header.optInt("status"));
+                data.putString("reason", header.optString("reason"));
+                data.putString("mime", header.optString("mime"));
+                Bundle fields = new Bundle();
+                JSONObject given = header.optJSONObject("headers");
+                if (given != null) {
+                    for (Iterator<String> names = given.keys(); names.hasNext(); ) {
+                        String name = names.next();
+                        fields.putString(name, given.optString(name));
+                    }
+                }
+                data.putBundle("headers", fields);
+                break;
+            }
+            case "webview.scroll":
+                what = SCROLL;
+                id = header.optInt("id", -1);
+                for (String key : new String[] {"x", "y", "cw", "ch", "w", "h", "zoom"}) {
+                    data.putDouble(key, header.optDouble(key, 0));
+                }
+                break;
+            case "webview.auth":
+                what = AUTH;
+                id = header.optInt("id", -1);
+                sQuestions.put(header.optInt("req"), id);
+                data.putInt("req", header.optInt("req"));
+                data.putString("host", header.optString("host"));
+                data.putString("realm", header.optString("realm"));
+                break;
+            case "webview.ssl":
+                what = SSL;
+                id = header.optInt("id", -1);
+                sQuestions.put(header.optInt("req"), id);
+                data.putInt("req", header.optInt("req"));
+                data.putString("url", header.optString("url"));
+                data.putInt("error", header.optInt("error", 3));
+                data.putByteArray("certificate", frame.body);
+                break;
+            case "webview.certificate":
+                what = CERTIFICATE;
+                id = header.optInt("id", -1);
+                data.putByteArray("certificate", frame.body);
+                break;
+            case "webview.found":
+                what = FOUND;
+                id = header.optInt("id", -1);
+                data.putInt("active", header.optInt("active"));
+                data.putInt("count", header.optInt("count"));
+                break;
+            case "webview.printed": {
+                what = PRINTED;
+                int[] request = sRequests.remove(header.optInt("req", -1));
+                if (request == null) return;
+                id = request[0];
+                data.putInt("req", request[1]);
+                if (!header.optBoolean("failed")) data.putByteArray("pdf", frame.body);
+                break;
+            }
+            case "webview.window":
+                what = WINDOW;
+                id = header.optInt("id", -1);
+                sWindows.put(header.optInt("window"), id);
+                data.putInt("window", header.optInt("window"));
+                data.putString("url", header.optString("url"));
+                data.putBoolean("gesture", header.optBoolean("gesture"));
+                data.putBoolean("dialog", header.optBoolean("dialog"));
+                break;
+            case "webview.close":
+                what = CLOSE;
+                id = header.optInt("id", -1);
+                break;
+            case "webview.longpress":
+                what = LONG_PRESS;
+                id = header.optInt("id", -1);
+                sQuestions.put(header.optInt("req"), id);
+                data.putInt("req", header.optInt("req"));
+                data.putInt("type", header.optInt("type"));
+                for (String key : new String[] {"extra", "href", "src", "title"}) {
+                    data.putString(key, header.optString(key));
+                }
+                break;
             case "webview.decide":
                 what = DECIDE;
                 id = header.optInt("id", -1);
@@ -405,13 +615,23 @@ public final class WebViewRelay extends ContentProvider {
         }
         View view = sViews.get(id);
         if (view == null) {
-            // No application answers: the page's request fails at once.
-            if (what == REQUEST && sLoads.remove(data.getInt("req")) != null) {
-                try {
+            // No application answers: the page's request fails, and the host's questions get no at once.
+            try {
+                if (what == REQUEST && sLoads.remove(data.getInt("req")) != null) {
                     link.send(Frame.header("webview.end").put("req", data.getInt("req")).put("failed", true), null);
-                } catch (JSONException e) {
-                    Log.w(HostLink.TAG, "webview.end: " + e);
+                } else if (what == AUTH && sQuestions.remove(data.getInt("req")) != null) {
+                    link.send(Frame.header("webview.auth.answer").put("req", data.getInt("req")), null);
+                } else if (what == SSL && sQuestions.remove(data.getInt("req")) != null) {
+                    link.send(Frame.header("webview.ssl.answer").put("req", data.getInt("req"))
+                            .put("proceed", false), null);
+                } else if (what == LONG_PRESS && sQuestions.remove(data.getInt("req")) != null) {
+                    link.send(Frame.header("webview.longpress.answer").put("req", data.getInt("req"))
+                            .put("handled", false), null);
+                } else if (what == WINDOW && sWindows.remove(data.getInt("window")) != null) {
+                    link.send(Frame.header("webview.window.decline").put("window", data.getInt("window")), null);
                 }
+            } catch (JSONException e) {
+                Log.w(HostLink.TAG, "webview: " + e);
             }
             return;
         }
