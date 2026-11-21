@@ -55,8 +55,6 @@ public final class WebViewRelay extends ContentProvider {
     static final int CANCEL = 10;
     /** A page posted on an object of the application's message listener (AndroidX addWebMessageListener). */
     static final int MESSAGE = 11;
-    /** A piece of a large value in the next message (Pieces). */
-    static final int PIECE = 12;
 
     /** Region ids of WebViews, above those test applications use. */
     private static final AtomicInteger sNextId = new AtomicInteger(0x10000);
@@ -85,6 +83,8 @@ public final class WebViewRelay extends ContentProvider {
     private static final Map<Integer, CountDownLatch> sCookiesArriving = new ConcurrentHashMap<>();
     /** Pieces of the large values in applications' next calls (a page's script), by Linux user. */
     private static final Pieces.Store sPieces = new Pieces.Store(128L << 20);
+    /** Large values in messages to applications, which take them in pieces ("take"), by Linux user. */
+    private static final Pieces.Outbox sOutbox = new Pieces.Outbox(128L << 20);
 
     @Override
     public boolean onCreate() {
@@ -100,6 +100,9 @@ public final class WebViewRelay extends ContentProvider {
         if ("piece".equals(method)) {
             sPieces.add(Integer.toString(uid), in);
             return out;
+        }
+        if ("take".equals(method)) {
+            return sOutbox.take(Integer.toString(uid), in.getString("token", ""), in.getInt("offset", -1));
         }
         if (!sPieces.join(Integer.toString(uid), in)) {
             Log.w(HostLink.TAG, "webview " + method + ": a value is missing");
@@ -489,18 +492,12 @@ public final class WebViewRelay extends ContentProvider {
     }
 
     private static void send(HostLink link, int id, View view, int what, Bundle data) {
-        Bundle whole = Pieces.split(data, piece -> post(view, PIECE, piece));
-        if (whole == null || !post(view, what, whole)) forget(link, id);
-    }
-
-    private static boolean post(View view, int what, Bundle data) {
         Message message = Message.obtain(null, what);
-        message.setData(data);
+        message.setData(sOutbox.keep(Integer.toString(view.uid), data));
         try {
             view.messenger.send(message);
-            return true;
         } catch (RemoteException e) {
-            return false;
+            forget(link, id);
         }
     }
 

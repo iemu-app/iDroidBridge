@@ -88,8 +88,6 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     private final Context mContext;
     private final Handler mMain = new Handler(Looper.getMainLooper());
     private final Messenger mMessenger = new Messenger(new Handler(Looper.getMainLooper(), this::onHost));
-    /** Pieces of the large values in the relay's next messages (a script's result, a page's message). */
-    private final Pieces.Store mPieces = new Pieces.Store(64L << 20);
     private final Settings mSettings = new Settings(this::sendSettings);
     private final SparseArray<ValueCallback<String>> mResults = new SparseArray<>();
     private int mNextRequest = 1;
@@ -669,11 +667,10 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
 
     private boolean onHost(Message message) {
         Bundle data = message.getData();
-        if (message.what == Host.PIECE) {
-            mPieces.add("", data);
-            return true;
+        // A large value (a script's result, a page's message) stays with the relay until taken.
+        if (!Pieces.fetch(data, (token, offset) -> Host.take(mContext, token, offset))) {
+            Log.w(Host.TAG, "a value in message " + message.what + " could not be taken");
         }
-        if (!mPieces.join("", data)) Log.w(Host.TAG, "a value in message " + message.what + " is missing");
         switch (message.what) {
             case Host.STATE: {
                 mUrl = Local.guest(data.getString("url"));

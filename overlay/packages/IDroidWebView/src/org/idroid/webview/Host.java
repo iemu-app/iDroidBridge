@@ -29,8 +29,6 @@ final class Host {
     static final int REQUEST = 9;
     static final int CANCEL = 10;
     static final int MESSAGE = 11;
-    /** A piece of a large value in the next message (Pieces). */
-    static final int PIECE = 12;
 
     private Host() {}
 
@@ -52,6 +50,14 @@ final class Host {
             Log.w(TAG, method + ": " + e);
             return null;
         }
+    }
+
+    /** The piece of a large value in a message from the relay (Pieces.fetch); null when there is none. */
+    static Bundle take(Context context, String token, int offset) {
+        Bundle extras = new Bundle();
+        extras.putString("token", token);
+        extras.putInt("offset", offset);
+        return call(context, "take", extras);
     }
 
     /** A call about view `id`. */
