@@ -266,7 +266,7 @@ Android 的 WebView 由裝置的 web view 顯示（`docs/webview.md`）。WebVie
 | `webview.settings` | guest → host | `id`、`js`、可省略的 `ua` | JavaScript 開關與 app 設的 user agent |
 | `webview.decided` | guest → host | `req`、`override` | app 對 `webview.decide` 的回答：`override` 為 true 時 web view 不前往 |
 | `webview.state` | host → guest | `id`、`url`、`title`、`progress`（0–100）、`back`、`forward`、`loading` | 頁面狀態有變時送出，供 getter 與 `WebChromeClient` 的標題、進度 |
-| `webview.page` | host → guest | `id`、`finished`、`url` | 主框架開始或完成載入（`onPageStarted`、`onPageFinished`） |
+| `webview.page` | host → guest | `id`、`finished`、`url` | 主框架的新文件生效（commit）或載入完成（`onPageStarted`、`onPageFinished`）；與 Chromium 的 WebView 一樣在 commit 時開始，app 在 `onPageStarted` 用 `evaluateJavascript` 注入的腳本才會進到新文件 |
 | `webview.result` | host → guest | `req`、可省略的 `failed`；body 是結果的 JSON | 腳本拋出例外或結果無法以 JSON 表示時是 `null` |
 | `webview.error` | host → guest | `id`、`url`、`code`（`WebViewClient.ERROR_*`）、`description` | 主框架載入失敗（`onReceivedError`） |
 | `webview.decide` | host → guest | `id`、`req`、`url`、`gesture`、`redirect` | 頁面要前往 `url`（主框架、不是 app 自己載入、不是上一頁／下一頁／重新整理）：app 的 `shouldOverrideUrlLoading`；host 最多等 5 秒，沒有回答就前往 |
