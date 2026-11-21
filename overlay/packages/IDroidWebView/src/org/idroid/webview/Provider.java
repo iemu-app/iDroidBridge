@@ -103,6 +103,9 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     private int mLoadGeneration;
     /** The http: and https: origins the application serves itself (Local). */
     private final Set<String> mIntercepted = new HashSet<>();
+    /** The page the application last gave as text, with its base, while no other load followed. */
+    private String mDataPage;
+    private String mDataBase;
     /** The client's answer for the main frame the WebView loads, asked before the load. */
     private WebResourceResponse mPrefetched;
 
@@ -248,6 +251,7 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
             return;
         }
         if (mOriginalUrl == null) mOriginalUrl = url;
+        mDataPage = null;
         int generation = ++mLoadGeneration;
         synchronized (this) {
             mPrefetched = null;
@@ -341,6 +345,7 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
             return;
         }
         if (mOriginalUrl == null) mOriginalUrl = url;
+        mDataPage = null;
         ++mLoadGeneration;
         Bundle extras = new Bundle();
         extras.putString("url", url);
@@ -365,6 +370,8 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
             }
         }
         ++mLoadGeneration;
+        mDataPage = text;
+        mDataBase = baseUrl;
         Bundle extras = new Bundle();
         extras.putString("html", text);
         if (baseUrl != null) extras.putString("base", deviceBase(baseUrl));
@@ -540,10 +547,42 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     @Override public void setHttpAuthUsernamePassword(String host, String realm, String username, String password) {}
     @Override public String[] getHttpAuthUsernamePassword(String host, String realm) { return null; }
     @Override public void setNetworkAvailable(boolean networkUp) {}
-    @Override public WebBackForwardList saveState(Bundle outState) { return null; }
+    private static final String SAVED_URL = "org.idroid.webview.url";
+    private static final String SAVED_PAGE = "org.idroid.webview.page";
+    private static final String SAVED_BASE = "org.idroid.webview.base";
+
+    /**
+     * What the page is, for an activity that comes back (a rotation): its URL,
+     * or the text the application gave. The device's history stays behind.
+     */
+    @Override
+    public WebBackForwardList saveState(Bundle outState) {
+        if (outState == null) return null;
+        boolean data = mDataPage != null && (mUrl == null || mUrl.isEmpty() || mUrl.equals("about:blank")
+                || mUrl.equals(mDataBase));
+        if (data) {
+            outState.putString(SAVED_PAGE, mDataPage);
+            if (mDataBase != null) outState.putString(SAVED_BASE, mDataBase);
+        } else if (mUrl != null && !mUrl.isEmpty()) {
+            outState.putString(SAVED_URL, mUrl);
+        } else {
+            return null;
+        }
+        return copyBackForwardList();
+    }
+
+    @Override
+    public WebBackForwardList restoreState(Bundle inState) {
+        if (inState == null) return null;
+        String page = inState.getString(SAVED_PAGE);
+        String url = inState.getString(SAVED_URL);
+        if (page != null) loadDataWithBaseURL(inState.getString(SAVED_BASE), page, "text/html", "utf-8", null);
+        else if (url != null) loadUrl(url);
+        else return null;
+        return copyBackForwardList();
+    }
     @Override public boolean savePicture(Bundle b, File dest) { return false; }
     @Override public boolean restorePicture(Bundle b, File src) { return false; }
-    @Override public WebBackForwardList restoreState(Bundle inState) { return null; }
     @Override public void saveWebArchive(String filename) {}
     @Override public void saveWebArchive(String basename, boolean autoname, ValueCallback<String> callback) {
         if (callback != null) mMain.post(() -> callback.onReceiveValue(null));
