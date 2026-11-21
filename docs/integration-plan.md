@@ -29,7 +29,9 @@ iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android
 - Widevine（Google 專有、只授權給認證廠商；用別台裝置的憑證等於規避 DRM）。
 - 快速啟動（記憶體快照，下次直接進桌面）：評估不可行。桌面時間點的狀態有兩塊存不下來：SurfaceFlinger、SystemUI、桌面與每個 app 的 GPU 狀態在 host 的 Vulkan／Metal 驅動裡，無法序列化；system_server、keystore 等在記憶體裡的 /data 狀態，裝過 app 以後就和硬碟對不上，硬要用會蓋掉較新的資料。能避開這兩者的快照點只剩 SurfaceFlinger 與 /data 之前，省不到開機時間的一成；改以縮短開機時間處理。
 
-1.1：iphotofs。
+1.1：
+- iphotofs。
+- WebView 子資源的 `shouldInterceptRequest`：WKWebView 沒有攔 http(s) 的公開 API，改由 app 內建的本機代理（iOS 17 起的 `WKWebsiteDataStore.proxyConfigurations`）拆開 TLS，逐一問 app；代理用 app 專屬的 CA（安裝時產生，私鑰在鑰匙圈）簽每個網域的憑證，只在 iDroid Emu 自己的 WKWebView 的憑證委派裡接受它，不裝進 iOS 系統，對外連線照常用 iOS 驗證。先做可行性實驗：子資源的憑證是否也交給委派。代價：憑證產生、TLS 與 HTTP/1.1 代理、每條連線多一次 TLS。
 
 ## 架構
 
@@ -171,4 +173,4 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
    7. 品牌、release 記錄本倉庫版本
 3. KernelSU。
 4. 自有 kernel（以 UML 版本做回歸基準）。
-5. 1.0 上架。之後 1.1：iphotofs。
+5. 1.0 上架。之後 1.1：iphotofs、WebView 子資源攔截（本機代理）。
