@@ -14,6 +14,9 @@ PRODUCT_PACKAGES += \
 # preloaded applications, which are compiled ahead of time in full
 # (tools/idroid-config.py writes this file; docs/build-config.md).
 include vendor/idroid/config/options.mk
+# The libraries tools/apply.sh takes out of prebuilt APKs that must stay
+# unchanged (prebuilts.lock, libs=), beside their applications.
+-include $(wildcard vendor/idroid/packages/*/libraries.mk)
 
 # The revision of the iDroid repository the image was built from
 # (tools/apply.sh writes it).

@@ -153,7 +153,7 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 | 精簡預裝 app | ✅ | 桌面只剩「檔案」與「設定」；Kernarium 的建置檢查與 target-files 驗證器拒絕移除的套件再出現 |
 | 建置設定（menuconfig） | ✅ | `tools/menuconfig.sh`（Linux kernel 的 menuconfig）選 Root（不選或 KernelSU：只有 kernel／加預載 manager）、Play 服務（不選或 microG）、預載 app（DuckDuckGo、DeviceChecker，可複選）；`config/options.toml` 記每個選項放進映像的東西（overlay 目錄、priv／一般 app、kernel 設定行），預載 app 全部 `speed` AoT 編譯；kernel artifact 的設定與 root 選擇不符時建置停止（`docs/build-config.md`） |
 | DeviceChecker | 🟡 | 實機檢測 app：系統資訊、CPU／記憶體／儲存效能、GPU、UI 流暢度、H.264／HEVC 解碼與編碼、AAC、ClearKey、喇叭、麥克風、相機、感測器、定位、震動、通知、網路、WebView；可全部依序或單項執行，報告存到 Download 並可分享、複製、開 issue |
-| DuckDuckGo 預載 | ⚪ | 選項已在選單裡；需要下載官方 APK（等使用者同意） |
+| DuckDuckGo 預載 | 🟡 | 官方 GitHub release 5.304.0（只有 v3 簽章、函式庫壓縮）：APK 原封不動放 `/product/app/DuckDuckGo`，arm64 函式庫由建置取出放在旁邊的 `lib/arm64`（`BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES`）；`speed` AoT。也是 WKWebView provider 的實戰測試。待 release 驗證 |
 | 開機設定精靈 | ✅ 待 release | 拿掉 LineageOS Setup Wizard，改用 AOSP Provision（無畫面）：語言、深色模式、字級、24 小時制由 iOS 的 `config` 帶入，時區由 kernel command line |
 | 品牌 | 🟡 | app 名稱改為「iDroid Emu」（主畫面、權限說明、所有提到 app 的訊息；console 前綴與 bundle、執行檔名稱不變）。圖示與 bundle ID 沿用；guest 的品牌、製造商是 iDroid，型號 iDroid Emu（product／device 代號仍是 lineage_andarium／andarium）。待 release 驗證 |
 | KernelSU | ⚪ | 選 ReSukiSU 的 manual hook 模式（UML 沒有 kprobes，KernelSU-Next 需要它；官方版不支援非 GKI）。原始碼已下載，移植評估與步驟見 `docs/kernelsu.md` |

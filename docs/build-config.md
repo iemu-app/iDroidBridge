@@ -60,7 +60,7 @@ tools/idroid-config.py kernel-fragment
 ## 加一個選項
 
 1. 在 `Kconfig` 對的選單加一個 `config`：Root、Play 服務放在它們的 `choice` 裡，預載 app 是一般的 `bool`。寫上 `help`。
-2. 放進映像的東西放在 `overlay/` 的一個目錄（通常是 `overlay/packages/<名稱>/`，prebuilt APK 用 `prebuilts.lock` 指定 SHA-256，見 `tools/apply.sh`），或是旁邊的獨立 repo（`repositories`，再用 `pin` 釘住）。
+2. 放進映像的東西放在 `overlay/` 的一個目錄（通常是 `overlay/packages/<名稱>/`，prebuilt APK 用 `prebuilts.lock` 指定 SHA-256，見 `tools/apply.sh`；發行者只用 v2／v3 簽章、函式庫又是壓縮的 APK 不能改動，在那一行加 `libs=<分割區>/<app 目錄>`，建置會把 arm64 函式庫取出放到 app 的 `lib/arm64`，DuckDuckGo 就是這樣），或是旁邊的獨立 repo（`repositories`，再用 `pin` 釘住）。
 3. 在 `config/options.toml` 加 `[option.<SYMBOL>]`。
 4. `tools/menuconfig.sh --olddefconfig`（或在選單裡選它），提交 `config/idroid.config`。
 5. `python3 -m unittest discover -s tools -p 'test_*.py'`。

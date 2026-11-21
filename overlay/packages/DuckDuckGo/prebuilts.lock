@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# file under the prebuilts directory, its SHA-256, the name it takes here, and
+# where its arm64 libraries go (partition/directory of the application).
+# https://github.com/duckduckgo/Android/releases/tag/5.304.0
+duckduckgo/duckduckgo-5.304.0-play-release.apk 9ef0f9c4a1b5dc1d0749ccb3ba4641644e1dbf48394e67dde856b106b7969b47 DuckDuckGo.apk libs=product/app/DuckDuckGo

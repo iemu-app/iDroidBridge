@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// The DuckDuckGo browser as DuckDuckGo publishes it (GitHub releases), an
+// ordinary preloaded application (build option PRELOAD_DUCKDUCKGO).
+// tools/apply.sh puts the APK here, checked against prebuilts.lock.
+//
+// DuckDuckGo signs with APK Signature Scheme v3 alone, so any change to the
+// file voids the signature: it goes in byte for byte, with its libraries
+// still compressed inside. A bundled application's libraries are never
+// extracted on the device, so tools/apply.sh also takes the arm64 ones out
+// and libraries.mk installs them in the application's lib/arm64 directory,
+// where the package manager looks for a bundled application's libraries.
+android_app_import {
+    name: "DuckDuckGo",
+    apk: "DuckDuckGo.apk",
+    preprocessed: true,
+    skip_preprocessed_apk_checks: true,
+    product_specific: true,
+    optional_uses_libs: [
+        "androidx.window.extensions",
+        "androidx.window.sidecar",
+    ],
+}
