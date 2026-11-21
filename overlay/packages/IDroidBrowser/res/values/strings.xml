@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- iOS opens the link in the default browser the person chose there. -->
+    <string name="app_name">iOS browser</string>
+</resources>

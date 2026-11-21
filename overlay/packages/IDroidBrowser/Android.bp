@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// The image's browser as Android's default-app settings show it: a package
+// of its own, because the browser role lists applications by their package's
+// name, and "iDroid host services" says nothing about what opening a link
+// does. It hands each link to org.idroid.host, which opens it on iOS.
+android_app {
+    name: "IDroidBrowser",
+    srcs: ["src/**/*.java"],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    sdk_version: "current",
+    system_ext_specific: true,
+    optimize: {
+        enabled: false,
+    },
+}

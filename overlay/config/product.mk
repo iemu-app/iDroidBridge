@@ -7,6 +7,7 @@ PRODUCT_PACKAGES += \
     IDroidFrameworkOverlay \
     IDroidMediaProviderOverlay \
     IDroidHost \
+    IDroidBrowser \
     IDroidWebView \
     privapp_allowlist_org.idroid.host.xml
 

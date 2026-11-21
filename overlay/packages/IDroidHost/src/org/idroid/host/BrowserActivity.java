@@ -16,7 +16,7 @@ import org.json.JSONObject;
 
 /**
  * The image's browser: an http(s) link an application opens goes to the
- * host, which shows it in Safari, or signs in with it when it is an OAuth
+ * host, which opens it in iOS's default browser, or signs in with it when it is an OAuth
  * request whose redirect an Android application takes. Applications that
  * use Custom Tabs fall back to this without a Custom Tabs provider.
  */

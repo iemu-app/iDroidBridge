@@ -8,11 +8,11 @@
     <string name="share_failed">無法讀取要分享的內容</string>
     <string name="keyboard_label">裝置鍵盤</string>
     <string name="keyboard_subtype">裝置鍵盤</string>
-    <string name="browser_label">Safari</string>
+    <string name="browser_label">iOS 瀏覽器</string>
     <string name="open_unavailable">目前無法開啟連結</string>
     <string name="chooser_title">分享</string>
     <string name="photos_account">iOS 照片</string>
-    <string name="camera_label">相機</string>
+    <string name="camera_label">iOS 相機</string>
     <string name="camera_unavailable">目前無法使用相機</string>
     <string name="preview_label">iOS 預覽</string>
     <string name="preview_unavailable">目前無法使用 iOS 預覽</string>
