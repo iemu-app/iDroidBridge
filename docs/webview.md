@@ -32,7 +32,7 @@ provider 的程式碼跑在每個 app 自己的程序裡，而 app 不能開 vso
 - WebViewFactory 以固定的類別名 `com.android.webview.chromium.WebViewChromiumFactoryProviderForT` 的 `create(WebViewDelegate)` 載入 provider，並要求套件的 `com.android.webview.WebViewLibrary` 中繼資料指向一個原生函式庫；provider 的 JNI 函式庫（為 SurfaceView 設 sideband）就擔任這個角色。
 
 
-- 一個平台簽章的系統套件。`config_webview_packages.xml`（編進 framework-res 的靜態 overlay，因為 WebViewUpdateService 在 runtime overlay 生效前就讀它）把它列在第一個，成為預設；Chromium WebView 列在後面，到 W4 拿掉以前都可以在開發者選項裡切回去。
+- 一個平台簽章的系統套件。`config_webview_packages.xml`（framework overlay，放在 system_ext，才蓋得過 LineageOS 在 product 的清單）把它列在第一個，成為預設；Chromium WebView 列在後面，到 W4 拿掉以前都可以在開發者選項裡切回去。
 - `WebViewProvider` 的呼叫轉成通道上的 RPC。同步的 getter（`getUrl`、`getTitle`、`canGoBack`、`getProgress`…）讀 guest 端的快取，由 host 推送的導覽事件更新，不等 host。
 - 回呼（`WebViewClient`、`WebChromeClient`）由 host 事件觸發，在 app 的 UI thread 執行。需要回傳值的（`shouldOverrideUrlLoading`、`onJsAlert` 的結果）由 host 端的 WKWebView delegate 等 guest 的回答（completion handler 本來就是非同步的）。
 - `androidx.webkit` 的擴充（`WebViewFeature`）一律回報不支援，app 會自己退回標準 API。

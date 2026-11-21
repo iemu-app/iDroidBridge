@@ -7,9 +7,11 @@ package {
 // The system chooser is the host services' (org.idroid.host), which shows the
 // device's own share sheet. config_chooserActivity is not declared
 // overlayable, and an overlay built for SDK 28 is not held to that.
+// It sits on system_ext, whose overlays outrank product's, where LineageOS
+// compiles its own values (its WebView provider list among them).
 runtime_resource_overlay {
     name: "IDroidFrameworkOverlay",
     resource_dirs: ["res"],
-    vendor: true,
+    system_ext_specific: true,
     sdk_version: "28",
 }
