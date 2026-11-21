@@ -333,9 +333,19 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
         loadUrl(url, null);
     }
 
+    /** As Android's WebView: a URL that is not a network one loads without the data. */
     @Override
     public void postUrl(String url, byte[] postData) {
-        loadUrl(url, null);
+        if (url == null || postData == null || !Local.isWeb(url)) {
+            loadUrl(url, null);
+            return;
+        }
+        if (mOriginalUrl == null) mOriginalUrl = url;
+        ++mLoadGeneration;
+        Bundle extras = new Bundle();
+        extras.putString("url", url);
+        extras.putByteArray("body", postData);
+        call("post", extras);
     }
 
     @Override

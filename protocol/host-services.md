@@ -256,6 +256,7 @@ Android 的 WebView 由裝置的 web view 顯示（`docs/webview.md`）。WebVie
 | `webview.create` | guest → host | `id`、`uid` | 建立 web view；同一個 `uid` 的 web view 共用一份 cookie 與儲存空間 |
 | `webview.destroy` | guest → host | `id` | WebView 銷毀，或 app 的程序結束 |
 | `webview.load` | guest → host | `id`、`url`、`headers` | `loadUrl` |
+| `webview.post` | guest → host | `id`、`url`；body 是表單資料 | `postUrl`（application/x-www-form-urlencoded；非網路網址由 provider 改用 `loadUrl`） |
 | `webview.html` | guest → host | `id`、可省略的 `base`；body 是 UTF-8 的頁面 | `loadData`、`loadDataWithBaseURL` |
 | `webview.navigate` | guest → host | `id`、`action`：`back`、`forward`、`reload`、`stop` | |
 | `webview.eval` | guest → host | `id`、`req`；body 是腳本 | `evaluateJavascript`，以 `webview.result` 回答 |

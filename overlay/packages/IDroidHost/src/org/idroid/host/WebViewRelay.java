@@ -145,6 +145,12 @@ public final class WebViewRelay extends ContentProvider {
                             .put("headers", headers), null);
                     break;
                 }
+                case "post": {
+                    byte[] body = in.getByteArray("body");
+                    link.send(Frame.header("webview.post").put("id", id).put("url", in.getString("url", "")),
+                            body == null ? new byte[0] : body);
+                    break;
+                }
                 case "html": {
                     JSONObject header = Frame.header("webview.html").put("id", id);
                     String base = in.getString("base");
