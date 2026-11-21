@@ -60,7 +60,7 @@ guest 端：`ClipboardProvider` 以 `content://org.idroid.host.clipboard/ID` 提
 ### `config`（host → guest）
 
 ```json
-{"t": "config", "night": true, "locales": "zh-Hant-TW,en-US", "fontScale": 1.0}
+{"t": "config", "night": true, "locales": "zh-Hant-TW,en-US", "fontScale": 1.0, "hour24": true}
 ```
 
 每個欄位都可省略，省略就是不改。guest 只在值不同時才套用，因為每次套用都會讓 Android 重建所有 activity。
@@ -68,6 +68,9 @@ guest 端：`ClipboardProvider` 以 `content://org.idroid.host.clipboard/ID` 提
 - `night`：系統深色模式。
 - `locales`：BCP 47 語言標籤，以逗號分隔，依偏好排序。
 - `fontScale`：字體大小倍率，guest 會限制在 0.85 … 2.0。
+- `hour24`：iOS 的「24 小時制」；guest 寫入 `Settings.System.TIME_12_24` 並送出 `ACTION_TIME_CHANGED`，讓狀態列等時鐘重新格式化。
+
+這些設定與時區（開機時由 kernel command line 帶入）都來自 iOS，所以映像沒有開機設定精靈：AOSP 的 Provision 在第一次解鎖時把裝置標成已設定。
 
 ### `share`（guest → host）
 
