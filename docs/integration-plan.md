@@ -23,6 +23,7 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 | Google 服務 | microG |
 | 映像 | 精簡預裝 app；release 記錄本倉庫的版本（GPL 對應原始碼） |
 | 產品 | 品牌：app 名稱、圖示、bundle ID |
+| 效能 | host 層級 AoT：系統映像裡的熱門原生程式碼（libhwui、libc、Mesa 等）在 Mac 上預先翻譯成 iOS 原生碼，簽進 app，執行時取代 gadget（設計見 `aot.md`） |
 | 驗證 | app 寫入自己的 `Android/data`、`Android/obb`（darwinfs 以 xattr 保存 vold 設的擁有者，應該可行）；實機測試 |
 
 不做：
@@ -134,7 +135,7 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 | 量測：Settings 捲動的 guest 程式碼分佈 | ✅ | RenderThread 每幀約 5.8 ms：Skia 63%、Mesa GL 16%、libc 8%；Java 很少，全面改 `speed` 編譯不是重點 |
 | hwui 改用 Vulkan（skiavk） | ✅ Mac／🟡 iOS | 每幀 CPU 少 19%，p95 16 → 10 ms，冷啟動不變慢；各 app、通知欄、照片選擇器、WebView 畫面與 GL 相同；每個繪圖程序 Skia GPU 暫存多約 10 MB（Venus 配在 host），host 用量多約 50 MB、guest 少約 22 MB。自 r3 起為預設 |
 | 記憶體配置器（scudo 與 jemalloc） | ⚪ | 占 RenderThread 約 4% |
-| host 層級 AoT：libhwui、libc、Mesa 預先翻譯並打包進 app | ⚪ | 上限約 1.5 倍 |
+| host 層級 AoT：libhwui、libc、Mesa 預先翻譯並打包進 app | 🔵 1.0 | 上限約 1.5 倍；設計見 `aot.md` |
 | dex2oat 移到 iOS 端 | ⚪ | 加快大型 app 安裝 |
 | 平台函式庫原生執行（LFI 式） | ⚪ | 研究項目 |
 
