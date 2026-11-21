@@ -22,8 +22,7 @@ in its "series" file) with git am, skipping a series whose last patch is
 already in the project's history, then synchronizes overlay/ to
 vendor/idroid exactly. Each overlay package's prebuilts.lock names the APKs
 it takes from the prebuilts directory (--prebuilts, by default "prebuilts"
-beside this repository) by SHA-256; they are checked and copied in, with
-their arm64 and arm native libraries extracted under lib/.
+beside this repository) by SHA-256; they are checked and copied in.
 EOF
 }
 
@@ -89,12 +88,6 @@ for lock in "$REPO_ROOT"/overlay/packages/*/prebuilts.lock; do
 		actual=$(sha256sum "$source" | cut -d' ' -f1)
 		[ "$actual" = "$digest" ] || fail "$package: $file has SHA-256 $actual, not $digest"
 		cp "$source" "$target/$name"
-		for abi in arm64-v8a:arm64 armeabi-v7a:arm; do
-			if unzip -Z1 "$source" "lib/${abi%%:*}/*.so" >/dev/null 2>&1; then
-				mkdir -p "$target/lib/${abi##*:}"
-				unzip -q -o -j "$source" "lib/${abi%%:*}/*.so" -d "$target/lib/${abi##*:}"
-			fi
-		done
 	done
 	printf 'apply: %s prebuilts checked and staged\n' "$package"
 done

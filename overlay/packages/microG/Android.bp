@@ -6,15 +6,22 @@ package {
 
 // microG Services and its Companion as microG publishes them: their own
 // signer is the one LineageOS lets present Google's certificate (Kernarium
-// route p0007), so the APKs go in unchanged. tools/apply.sh puts them here,
-// checked against prebuilts.lock, with the Services' native libraries
-// extracted beside them.
+// route p0007). tools/apply.sh puts them here, checked against
+// prebuilts.lock.
+//
+// A bundled application's libraries are never extracted on the device; the
+// package manager maps them from the APK, which needs them stored. So the
+// Services are imported as presigned: the build stores the libraries (only
+// arm64 and arm are kept) and aligns them. That rewrites the ZIP and drops
+// the APK Signature Scheme v2 block, but the v1 signature still holds, and
+// for an APK on a system partition the package manager takes the
+// certificates without verifying the whole file.
 android_app_import {
     name: "GmsCore",
     apk: "com.google.android.gms.apk",
-    // As signed: the dex and libraries stay compressed in the APK.
-    preprocessed: true,
-    skip_preprocessed_apk_checks: true,
+    presigned: true,
+    strip_unused_jni_arch: true,
+    compile_multilib: "both",
     privileged: true,
     system_ext_specific: true,
     uses_libs: ["com.android.location.provider"],
@@ -24,48 +31,12 @@ android_app_import {
         "androidx.window.sidecar",
     ],
     required: [
-        "GmsCoreLibraries",
         "privapp_allowlist_microg.xml",
         "sysconfig_microg.xml",
     ],
 }
 
-// A bundled application's libraries are never extracted on the device, so
-// the image carries them where the package manager looks: the app's own
-// lib/<ISA> directory.
-prebuilt_priv_app {
-    name: "GmsCoreLibraries",
-    srcs: [
-        "lib/arm64/libc++_shared.so",
-        "lib/arm64/libconscrypt_gmscore_jni.so",
-        "lib/arm64/libcronet.102.0.5005.125.so",
-        "lib/arm64/libimage_processing_util_jni.so",
-        "lib/arm64/libmapbox-gl.so",
-        "lib/arm64/libopencv_java4.so",
-        "lib/arm/libc++_shared.so",
-        "lib/arm/libconscrypt_gmscore_jni.so",
-        "lib/arm/libcronet.102.0.5005.125.so",
-        "lib/arm/libimage_processing_util_jni.so",
-        "lib/arm/libmapbox-gl.so",
-        "lib/arm/libopencv_java4.so",
-    ],
-    dsts: [
-        "GmsCore/lib/arm64/libc++_shared.so",
-        "GmsCore/lib/arm64/libconscrypt_gmscore_jni.so",
-        "GmsCore/lib/arm64/libcronet.102.0.5005.125.so",
-        "GmsCore/lib/arm64/libimage_processing_util_jni.so",
-        "GmsCore/lib/arm64/libmapbox-gl.so",
-        "GmsCore/lib/arm64/libopencv_java4.so",
-        "GmsCore/lib/arm/libc++_shared.so",
-        "GmsCore/lib/arm/libconscrypt_gmscore_jni.so",
-        "GmsCore/lib/arm/libcronet.102.0.5005.125.so",
-        "GmsCore/lib/arm/libimage_processing_util_jni.so",
-        "GmsCore/lib/arm/libmapbox-gl.so",
-        "GmsCore/lib/arm/libopencv_java4.so",
-    ],
-    system_ext_specific: true,
-}
-
+// The Companion has no native code and goes in byte for byte.
 android_app_import {
     name: "MicrogCompanion",
     apk: "com.android.vending.apk",
