@@ -532,7 +532,7 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
                 int progress = data.getInt("progress");
                 mCanGoBack = data.getBoolean("back");
                 mCanGoForward = data.getBoolean("forward");
-                boolean titled = title != null && !title.equals(mTitle);
+                boolean titled = title != null && !title.isEmpty() && !title.equals(mTitle);
                 boolean advanced = progress != mProgress;
                 mTitle = title;
                 mProgress = progress;
