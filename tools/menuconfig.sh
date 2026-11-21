@@ -81,6 +81,12 @@ fi
 
 cd "$REPO_ROOT"
 export KCONFIG_CONFIG=config/idroid.config
+# kconfig also writes the C header, Make and Rust forms of the configuration
+# and a tree of dependency stamps, which the build does not use.
+export KCONFIG_AUTOCONFIG=$CACHE/out/include/config/auto.conf
+export KCONFIG_AUTOHEADER=$CACHE/out/include/generated/autoconf.h
+export KCONFIG_RUSTCCFG=$CACHE/out/include/generated/rustc_cfg
+mkdir -p "$CACHE/out/include/config" "$CACHE/out/include/generated"
 if [ "$MODE" = olddefconfig ]; then
 	"$CACHE/scripts/kconfig/conf" --olddefconfig Kconfig
 else
