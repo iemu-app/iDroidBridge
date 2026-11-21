@@ -54,11 +54,20 @@
 - 翻譯包是 app 裡簽好章的程式碼，不在執行時產生或修改可執行記憶體，也沒有 JIT 的 `brk`。`check-app-store-bundle.py` 要分清楚翻譯包和被禁止的 JIT 符號。
 - 翻譯包跟著 release 走：系統映像換了就要重新翻譯，納入 release 的驗收（和 kernel、系統映像一樣檢查是否對得上）。
 
+## 階段 0 結果（r33，Mac 啟動器，2026-11-21）
+
+覆蓋率記錄（Kernarium `DARWIN_UML_GUEST_COVERAGE`，`tests/perf/locate_guest_coverage.py`），約 10 分鐘的典型操作：開機、桌面與 app 清單、通知欄、設定與 11 個子頁、檔案、DuckDuckGo 首次執行與開網頁、microG、裝置檢測的自動項目、最近使用、旋轉、安裝 APK、分享選單。
+
+- 123 萬個不同的區塊、754 萬個位置；93% 歸到映像裡的檔案。其餘 18.5 MiB 是執行期產生的程式碼（多半是 ART 的 JIT），不能預先翻譯。
+- 實際執行到 799 個檔案、**48.1 MiB**（映像程式碼的 7.6%）：oat 26.1 MiB（SystemUI 9.2、DuckDuckGo 6.3、boot-framework 2.9、Launcher 2.2、system_server 1.5、boot 1.0、Wi-Fi 服務 1.0、microG 0.8），函式庫 17.0 MiB（libart 2.6、libhwui 1.8、Mesa 0.8…），執行檔 5.1 MiB（surfaceflinger 1.2…）。
+- 依 4–7 倍估算翻譯後 190–340 MiB，一個執行檔放得下（上限 500 MB）；更多操作的聯集會再長，要留餘裕。
+- 預載 app 的 oat 占覆蓋的一半以上，大小取決於 dex2oat 的編譯模式（現在是 `speed`）；改 `speed-profile` 會變小，但更多方法改由 nterp 執行，兩者要量過再決定。ART 的 JIT 是否在 App Store 版關掉（關掉就全走翻譯過的 nterp 與 oat）也一起決定。
+
 ## 階段
 
 | 階段 | 內容 | 測試 |
 |---|---|---|
-| 0 熱點 | guest sampler 收集典型操作的區塊；算前 N KiB 程式碼占的執行比例；決定要翻譯的函式庫 | Mac 啟動器 |
+| 0 覆蓋率 ✅ | gadget 引擎記下翻譯過的區塊，歸到映像的檔案與位移；算出要翻譯多少 | Mac 啟動器 |
 | 1 位置無關 | JIT 編譯器加位置無關模式，在 Mac 的 JIT 引擎上跑，量它比一般 JIT 慢多少 | A64 語料、LTP、Android 量測 |
 | 2 翻譯包 | 離線翻譯器、翻譯包格式、Mac 上 gadget＋翻譯包的執行 | 語料編成測試用翻譯包；Settings 捲動、冷啟動 |
 | 3 App Store 版 | App Store runtime 接上翻譯包、bundle 檢查、release 驗收 | Simulator、實機（裝置檢測的 CPU 與畫面繪製） |
