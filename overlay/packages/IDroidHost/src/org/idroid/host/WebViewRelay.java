@@ -19,6 +19,7 @@ import org.json.JSONObject;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -48,6 +49,9 @@ public final class WebViewRelay extends ContentProvider {
     static final int RECONNECTED = 6;
     static final int INVOKE = 7;
     static final int DOWNLOAD = 8;
+    /** The page asks for a URL the guest serves; the application answers it ("respond", "data", "end"). */
+    static final int REQUEST = 9;
+    static final int CANCEL = 10;
 
     /** Region ids of WebViews, above those test applications use. */
     private static final AtomicInteger sNextId = new AtomicInteger(0x10000);
@@ -68,6 +72,8 @@ public final class WebViewRelay extends ContentProvider {
     private static final Map<Integer, View> sViews = new ConcurrentHashMap<>();
     /** The host's number of an `eval` request: its view and the application's number. */
     private static final Map<Integer, int[]> sRequests = new ConcurrentHashMap<>();
+    /** The host's number of a page's request for a URL the guest serves: the view that answers it. */
+    private static final Map<Integer, Integer> sLoads = new ConcurrentHashMap<>();
     /** Each application's cookies as the host last sent them, by Linux user. */
     private static final Map<Integer, JSONArray> sCookies = new ConcurrentHashMap<>();
     /** The first copy of an application's cookies, until it arrives. */
@@ -180,6 +186,34 @@ public final class WebViewRelay extends ContentProvider {
                     link.send(Frame.header("webview.decided").put("req", in.getInt("req"))
                             .put("override", in.getBoolean("override")), null);
                     break;
+                case "respond": {
+                    int request = in.getInt("req");
+                    if (!Integer.valueOf(id).equals(sLoads.get(request))) return null;
+                    JSONObject fields = new JSONObject();
+                    Bundle given = in.getBundle("headers");
+                    if (given != null) for (String name : given.keySet()) fields.put(name, given.getString(name));
+                    JSONObject header = Frame.header("webview.response").put("req", request)
+                            .put("status", in.getInt("status", 200)).put("mime", in.getString("mime", ""))
+                            .put("headers", fields);
+                    String encoding = in.getString("encoding");
+                    if (encoding != null) header.put("encoding", encoding);
+                    link.send(header, null);
+                    break;
+                }
+                case "data": {
+                    int request = in.getInt("req");
+                    if (!Integer.valueOf(id).equals(sLoads.get(request))) return null;
+                    byte[] bytes = in.getByteArray("bytes");
+                    link.send(Frame.header("webview.data").put("req", request), bytes == null ? new byte[0] : bytes);
+                    break;
+                }
+                case "end": {
+                    int request = in.getInt("req");
+                    if (!sLoads.remove(request, id)) return null;
+                    link.send(Frame.header("webview.end").put("req", request)
+                            .put("failed", in.getBoolean("failed")), null);
+                    break;
+                }
                 default:
                     return null;
             }
@@ -194,6 +228,7 @@ public final class WebViewRelay extends ContentProvider {
     private static void forget(HostLink link, int id) {
         if (sViews.remove(id) == null) return;
         sRequests.values().removeIf(request -> request[0] == id);
+        sLoads.values().removeIf(view -> view == id);
         try {
             link.send(Frame.header("webview.destroy").put("id", id), null);
         } catch (JSONException e) {
@@ -266,6 +301,35 @@ public final class WebViewRelay extends ContentProvider {
                 if (arriving != null) arriving.countDown();
                 return;
             }
+            case "webview.request": {
+                what = REQUEST;
+                id = header.optInt("id", -1);
+                int request = header.optInt("req", -1);
+                sLoads.put(request, id);
+                data.putInt("req", request);
+                data.putString("url", header.optString("url"));
+                data.putString("method", header.optString("method", "GET"));
+                data.putBoolean("main", header.optBoolean("main"));
+                Bundle fields = new Bundle();
+                JSONObject given = header.optJSONObject("headers");
+                if (given != null) {
+                    for (Iterator<String> names = given.keys(); names.hasNext(); ) {
+                        String name = names.next();
+                        fields.putString(name, given.optString(name));
+                    }
+                }
+                data.putBundle("headers", fields);
+                break;
+            }
+            case "webview.cancel": {
+                what = CANCEL;
+                int request = header.optInt("req", -1);
+                Integer owner = sLoads.remove(request);
+                if (owner == null) return;
+                id = owner;
+                data.putInt("req", request);
+                break;
+            }
             case "webview.decide":
                 what = DECIDE;
                 id = header.optInt("id", -1);
@@ -278,7 +342,17 @@ public final class WebViewRelay extends ContentProvider {
                 return;
         }
         View view = sViews.get(id);
-        if (view == null) return;
+        if (view == null) {
+            // No application answers: the page's request fails at once.
+            if (what == REQUEST && sLoads.remove(data.getInt("req")) != null) {
+                try {
+                    link.send(Frame.header("webview.end").put("req", data.getInt("req")).put("failed", true), null);
+                } catch (JSONException e) {
+                    Log.w(HostLink.TAG, "webview.end: " + e);
+                }
+            }
+            return;
+        }
         send(link, id, view, what, data);
     }
 
@@ -339,6 +413,7 @@ public final class WebViewRelay extends ContentProvider {
 
     /** A new host has none of the views: each application makes its view again. */
     static void hostConnected(HostLink link) {
+        sLoads.clear();
         for (Integer uid : new ArrayList<>(sCookies.keySet())) {
             sCookies.remove(uid);
             watchCookies(link, uid);

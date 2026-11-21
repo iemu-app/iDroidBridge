@@ -13,6 +13,7 @@ import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.net.http.SslCertificate;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -43,6 +44,8 @@ import android.webkit.WebBackForwardList;
 import android.webkit.WebChromeClient;
 import android.webkit.WebMessage;
 import android.webkit.WebMessagePort;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -60,6 +63,7 @@ import java.io.File;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -86,15 +90,21 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     private final SparseArray<ValueCallback<String>> mResults = new SparseArray<>();
     private int mNextRequest = 1;
     /** The host's view, -1 without one. */
-    private int mId = -1;
+    private volatile int mId = -1;
     private SurfaceView mSurface;
-    private WebViewClient mClient;
+    private volatile WebViewClient mClient;
     private WebChromeClient mChrome;
     private DownloadListener mDownloads;
     /** The objects the page's scripts reach (addJavascriptInterface), by name. */
     private final Map<String, Object> mInterfaces = new HashMap<>();
     /** Android calls an application's objects on a thread of their own. */
     private static Handler sBridge;
+    /** Each load the application asks for; a later one wins over one still asking its client. */
+    private int mLoadGeneration;
+    /** The http: and https: origins the application serves itself (Local). */
+    private final Set<String> mIntercepted = new HashSet<>();
+    /** The client's answer for the main frame the WebView loads, asked before the load. */
+    private WebResourceResponse mPrefetched;
 
     // The page as last reported.
     private String mUrl;
@@ -114,6 +124,8 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
 
     @Override
     public void init(Map<String, Object> javaScriptInterfaces, boolean privateBrowsing) {
+        // Android's default since API 30: an application's pages read its files only when it says so.
+        mSettings.setAllowFileAccess(mContext.getApplicationInfo().targetSdkVersion < Build.VERSION_CODES.R);
         Bundle extras = new Bundle();
         extras.putParcelable("messenger", mMessenger);
         Bundle made = Host.call(mContext, "create", extras);
@@ -236,6 +248,47 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
             return;
         }
         if (mOriginalUrl == null) mOriginalUrl = url;
+        int generation = ++mLoadGeneration;
+        synchronized (this) {
+            mPrefetched = null;
+        }
+        String served = Local.served(url);
+        if (served != null) {
+            load(served, additionalHttpHeaders);
+            return;
+        }
+        WebViewClient client = mClient;
+        if (!Local.isWeb(url) || !intercepts(client)) {
+            load(url, additionalHttpHeaders);
+            return;
+        }
+        // Whether the application serves the page itself, it says on a thread
+        // of its own, as Android's WebView asks it from its IO thread.
+        Loader.execute(() -> {
+            WebResourceResponse response = null;
+            try {
+                response = client.shouldInterceptRequest(mWebView, new Request(url, true, "GET",
+                        additionalHttpHeaders));
+            } catch (RuntimeException e) {
+                Log.w(Host.TAG, "shouldInterceptRequest " + url + ": " + e);
+            }
+            WebResourceResponse answer = response;
+            mMain.post(() -> {
+                if (generation != mLoadGeneration) return;
+                if (answer == null) {
+                    load(url, additionalHttpHeaders);
+                    return;
+                }
+                mIntercepted.add(Local.origin(url));
+                synchronized (Provider.this) {
+                    mPrefetched = answer;
+                }
+                load(Local.intercepted(url), additionalHttpHeaders);
+            });
+        });
+    }
+
+    private void load(String url, Map<String, String> additionalHttpHeaders) {
         Bundle extras = new Bundle();
         extras.putString("url", url);
         if (additionalHttpHeaders != null) {
@@ -246,6 +299,33 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
             extras.putBundle("headers", headers);
         }
         call("load", extras);
+    }
+
+    /** Whether the client answers requests itself: most leave Android's to the network. */
+    private static boolean intercepts(WebViewClient client) {
+        if (client == null) return false;
+        try {
+            Class<?> type = client.getClass();
+            return type.getMethod("shouldInterceptRequest", WebView.class, WebResourceRequest.class)
+                            .getDeclaringClass() != WebViewClient.class
+                    || type.getMethod("shouldInterceptRequest", WebView.class, String.class)
+                            .getDeclaringClass() != WebViewClient.class;
+        } catch (NoSuchMethodException e) {
+            return true;
+        }
+    }
+
+    /**
+     * The device's URL for a page's base URL: one the guest serves for the
+     * application's files, and for an origin it has served a page of itself.
+     * Another http: or https: base stays: the page's cookies and storage are
+     * those of the web origin.
+     */
+    private String deviceBase(String baseUrl) {
+        String served = Local.served(baseUrl);
+        if (served != null) return served;
+        if (Local.isWeb(baseUrl) && mIntercepted.contains(Local.origin(baseUrl))) return Local.intercepted(baseUrl);
+        return baseUrl;
     }
 
     @Override
@@ -274,9 +354,10 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
                 text = "";
             }
         }
+        ++mLoadGeneration;
         Bundle extras = new Bundle();
         extras.putString("html", text);
-        if (baseUrl != null) extras.putString("base", baseUrl);
+        if (baseUrl != null) extras.putString("base", deviceBase(baseUrl));
         call("html", extras);
     }
 
@@ -527,7 +608,7 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
         Bundle data = message.getData();
         switch (message.what) {
             case Host.STATE: {
-                mUrl = data.getString("url");
+                mUrl = Local.guest(data.getString("url"));
                 String title = data.getString("title");
                 int progress = data.getInt("progress");
                 mCanGoBack = data.getBoolean("back");
@@ -541,7 +622,7 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
                 break;
             }
             case Host.PAGE: {
-                String url = data.getString("url");
+                String url = Local.guest(data.getString("url"));
                 mUrl = url;
                 if (mClient == null) break;
                 if (data.getBoolean("finished")) mClient.onPageFinished(mWebView, url);
@@ -557,12 +638,13 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
             }
             case Host.ERROR:
                 if (mClient != null) {
-                    mClient.onReceivedError(mWebView, new Request(data.getString("url"), false, false),
+                    mClient.onReceivedError(mWebView, new Request(Local.guest(data.getString("url")), false, false),
                             new Failure(data.getInt("code"), data.getString("description")));
                 }
                 break;
             case Host.DECIDE: {
-                String url = data.getString("url");
+                String reported = data.getString("url");
+                String url = Local.guest(reported);
                 boolean gesture = data.getBoolean("gesture");
                 boolean override;
                 if (mClient != null) {
@@ -572,6 +654,12 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
                     // Without a client, a link the person follows leaves for
                     // the application that handles it, as in Android's WebView.
                     override = gesture && openElsewhere(url);
+                }
+                // A link that names an origin the application serves, rather
+                // than reaching it relatively, goes to the application too.
+                if (!override && !Local.isServed(reported) && mIntercepted.contains(Local.origin(url))) {
+                    override = true;
+                    mMain.post(() -> loadUrl(url));
                 }
                 Bundle extras = new Bundle();
                 extras.putInt("req", data.getInt("req"));
@@ -594,15 +682,50 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
             }
             case Host.DOWNLOAD:
                 if (mDownloads != null) {
-                    mDownloads.onDownloadStart(data.getString("url"), mSettings.getUserAgentString(),
+                    mDownloads.onDownloadStart(Local.guest(data.getString("url")), mSettings.getUserAgentString(),
                             data.getString("disposition"), data.getString("mime"), data.getLong("length", -1));
                 }
+                break;
+            case Host.REQUEST: {
+                Map<String, String> headers = new HashMap<>();
+                Bundle given = data.getBundle("headers");
+                if (given != null) for (String name : given.keySet()) headers.put(name, given.getString(name));
+                Loader.serve(mLoaderOwner, data.getInt("req"), Local.guest(data.getString("url")),
+                        data.getString("method", "GET"), headers, data.getBoolean("main"));
+                break;
+            }
+            case Host.CANCEL:
+                Loader.cancel(data.getInt("req"));
                 break;
             default:
                 return false;
         }
         return true;
     }
+
+    /** What a page's request for a URL the guest serves reads of this WebView, from its own thread. */
+    private final Loader.Owner mLoaderOwner = new Loader.Owner() {
+        @Override public Context context() { return mContext; }
+        @Override public WebView view() { return mWebView; }
+        @Override public WebViewClient client() { return mClient; }
+        @Override public boolean fileAccess() { return mSettings.getAllowFileAccess(); }
+        @Override public boolean contentAccess() { return mSettings.getAllowContentAccess(); }
+
+        @Override
+        public WebResourceResponse takePrefetched() {
+            synchronized (Provider.this) {
+                WebResourceResponse prefetched = mPrefetched;
+                mPrefetched = null;
+                return prefetched;
+            }
+        }
+
+        @Override
+        public void send(String method, Bundle extras) {
+            int id = mId;
+            if (id >= 0) Host.call(mContext, method, id, extras);
+        }
+    };
 
     private boolean openElsewhere(String url) {
         try {

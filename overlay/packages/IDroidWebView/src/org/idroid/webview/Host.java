@@ -23,6 +23,8 @@ final class Host {
     static final int RECONNECTED = 6;
     static final int INVOKE = 7;
     static final int DOWNLOAD = 8;
+    static final int REQUEST = 9;
+    static final int CANCEL = 10;
 
     private Host() {}
 

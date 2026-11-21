@@ -55,7 +55,7 @@ guest 用 `drm_hwcomposer` 透過 virtio-gpu 輸出單一 scanout，整個畫面
 | 載入、導覽、JS 執行、對話框、SSL 錯誤、下載、設定 | 直接對應 WKWebView 的 API 與 delegate |
 | `addJavascriptInterface`（同步、有回傳值） | 注入一段 JS，用 `prompt()` 做同步呼叫；WKUIDelegate 的 prompt handler 會讓 JS 停住等結果 |
 | `CookieManager`（同步） | guest 端鏡像快取，由 WKHTTPCookieStore 的觀察者更新 |
-| `shouldInterceptRequest` | 自訂 scheme 用 WKURLSchemeHandler；`appassets.androidplatform.net` 特別處理；一般 https 需要 iOS 17 的 proxy 設定，待驗證 |
+| app 自己的檔案與 `shouldInterceptRequest` | guest 服務的網址改用 `guest-` 開頭的 scheme，WKWebView 以 WKURLSchemeHandler 向 guest 要內容：`file:///android_asset/a.html` 在裝置上是 `guest-file://localhost/android_asset/a.html`，`content:` 是 `guest-content:`。app 的 `loadUrl` 載入 http(s) 網址而它的 client 有覆寫 `shouldInterceptRequest` 時，provider 先在背景執行緒問 client 主框架；client 回答了，這個 origin 就改用 `guest-https:`（WebViewAssetLoader、Capacitor、Cordova 的做法），頁面的相對網址都回到 client，client 不回答的才由 guest 上網抓。頁面的 `location` 看得到 `guest-` scheme，app 的回呼與 getter 都換回原本的網址。限制：一般網站的子資源不經過 client（WKWebView 不能攔 http(s)），頁面以絕對網址引用自服務 origin 的子資源時會走網路 |
 | 輸入 | WKWebView 自己叫出 iOS 鍵盤；guest 的輸入法不參與 |
 | 引擎差異（Blink 對 WebKit） | 只認 Chrome 的網站會有問題，無解 |
 

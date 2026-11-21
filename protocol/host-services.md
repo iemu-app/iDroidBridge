@@ -274,5 +274,10 @@ Android 的 WebView 由裝置的 web view 顯示（`docs/webview.md`）。WebVie
 | `webview.cookies` | host → guest | `uid`、`cookies`：`name`、`value`、`domain`（開頭有點表示含子網域）、`path`、`secure`、`httpOnly`、`expires`（毫秒，0 表示 session） | guest 保留一份，`CookieManager.getCookie` 同步讀它 |
 | `webview.cookie.set` | guest → host | `uid`、`url`、`value`（Set-Cookie 的值） | `CookieManager.setCookie` |
 | `webview.cookies.remove` | guest → host | `uid`、`session` | `removeAllCookies`；`session` 為 true 時只移除沒有期限的 |
+| `webview.request` | host → guest | `id`、`req`、`url`、`method`、`headers`、`main` | 頁面要 `guest-file:`、`guest-content:`、`guest-http:`、`guest-https:` 的網址（去掉 `guest-` 就是 app 的網址；`guest-file://localhost/p` 是 `file:///p`）：guest 依序問 app 的 `shouldInterceptRequest`、讀 asset／res／檔案／content provider、或替它上網，以下面三種訊息回答 |
+| `webview.response` | guest → host | `req`、`status`、`mime`、可省略的 `encoding`、`headers` | 回應的狀態與標頭；`mime` 與 `encoding` 組成 Content-Type |
+| `webview.data` | guest → host | `req`；body 是內容的下一段（每段最多 256 KiB） | |
+| `webview.end` | guest → host | `req`、`failed` | 回應結束；`failed` 或沒有 `webview.response` 時頁面看到載入失敗 |
+| `webview.cancel` | host → guest | `req` | 頁面不要這個回應了 |
 
 host 重新連上時，guest 為每個還在的 WebView 再送一次 `webview.create`，provider 重送設定、JS 物件並重新載入目前的網址，`WebViewRelay` 也重新要求 cookie。
