@@ -3,6 +3,8 @@ package org.idroid.webview;
 
 import android.util.Log;
 import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewProvider;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
@@ -30,6 +32,8 @@ public final class Compat {
         "SAFE_BROWSING_ENABLE",
         "DISABLED_ACTION_MODE_MENU_ITEMS",
         "SUPPRESS_ERROR_PAGE",
+        "DOCUMENT_START_SCRIPT:1",
+        "WEB_MESSAGE_LISTENER",
     };
 
     private Compat() {}
@@ -43,11 +47,38 @@ public final class Compat {
                         return FEATURES.clone();
                     case "getWebkitToCompatConverter":
                         return CONVERTER;
+                    case "createWebView":
+                        return args != null && args.length == 1 && args[0] instanceof WebView
+                                ? webView((WebView) args[0]) : null;
                     default:
                         return null;
                 }
             }
         };
+    }
+
+    /** A WebView's side of the boundary (WebViewProviderBoundaryInterface); AndroidX asks on each call. */
+    private static InvocationHandler webView(WebView webView) {
+        WebViewProvider provider = webView.getWebViewProvider();
+        return provider instanceof Provider ? ((Provider) provider).compat() : null;
+    }
+
+    /**
+     * Calls a method of an application's boundary object (one AndroidX made
+     * with createInvocationHandlerFor): by the boundary interface's method of
+     * that name, which AndroidX looks up again in its own class loader.
+     */
+    static Object call(InvocationHandler target, String boundary, String name, Class<?>[] types, Object... args)
+            throws ReflectiveOperationException {
+        Class<?> type = Class.forName("org.chromium.support_lib_boundary." + boundary, false,
+                target.getClass().getClassLoader());
+        try {
+            return target.invoke(null, type.getMethod(name, types), args);
+        } catch (RuntimeException | Error | ReflectiveOperationException e) {
+            throw e;
+        } catch (Throwable e) {
+            throw new RuntimeException(e);
+        }
     }
 
     private static final InvocationHandler CONVERTER = new Handler() {
@@ -114,8 +145,22 @@ public final class Compat {
         return null;
     }
 
-    /** A boundary object: answers by method name, with Object's own methods kept sane. */
-    private abstract static class Handler implements InvocationHandler {
+    /**
+     * A boundary object: answers by method name, with Object's own methods
+     * kept sane. A lenient one logs a failure and answers nothing; another
+     * throws it to the application, as Chromium's WebView would.
+     */
+    abstract static class Handler implements InvocationHandler {
+        private final boolean mLenient;
+
+        Handler() {
+            this(true);
+        }
+
+        Handler(boolean lenient) {
+            mLenient = lenient;
+        }
+
         abstract Object call(String name, Object[] args) throws Exception;
 
         @Override
@@ -137,6 +182,7 @@ public final class Compat {
             } catch (java.lang.reflect.InvocationTargetException e) {
                 throw e.getCause();
             } catch (RuntimeException e) {
+                if (!mLenient) throw e;
                 Log.w(Host.TAG, "AndroidX WebKit " + name + ": " + e);
                 return empty(method.getReturnType());
             }

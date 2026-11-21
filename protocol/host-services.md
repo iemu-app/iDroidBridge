@@ -283,5 +283,11 @@ Android 的 WebView 由裝置的 web view 顯示（`docs/webview.md`）。WebVie
 | `webview.data` | guest → host | `req`；body 是內容的下一段（每段最多 256 KiB） | |
 | `webview.end` | guest → host | `req`、`failed` | 回應結束；`failed` 或沒有 `webview.response` 時頁面看到載入失敗 |
 | `webview.cancel` | host → guest | `req` | 頁面不要這個回應了 |
+| `webview.script.add` | guest → host | `id`、`script`（provider 給的編號）、`rules`；body 是腳本 | AndroidX `addDocumentStartJavaScript`：之後 origin 符合 `rules` 的每個 frame 在文件開始、頁面的腳本之前執行它，依加入的順序。`rules` 由 provider 檢查並正規化成 `*`、`scheme://`（自訂 scheme）或 `scheme://[*.]host:port`（http、https；host 小寫 ASCII、IPv6 壓縮加括號）；比對時 `guest-` scheme 換回原本的 |
+| `webview.script.remove` | guest → host | `id`、`script` | `ScriptHandler.remove`：之後的文件不再執行 |
+| `webview.listener.add` | guest → host | `id`、`name`、`rules` | AndroidX `addWebMessageListener`：之後 origin 符合的每個 frame 在文件開始時就有 `window[name]`（`postMessage(字串)`、`onmessage`、`addEventListener`／`removeEventListener('message')`），在文件開始腳本之前 |
+| `webview.listener.remove` | guest → host | `id`、`name` | 之後的文件沒有這個物件；已有的物件還在，但送的訊息都丟掉 |
+| `webview.message` | host → guest | `id`、`name`、`origin`、`main`、`reply`；body 是訊息 | 頁面在物件上 `postMessage`；host 已依 frame 實際的 origin 檢查過規則。`origin` 是 app 的 `sourceOrigin`（opaque、`file:`、`content:` 是 `null`），`main` 表示主框架，`reply` 指名送訊息的物件（每個文件的每個物件一個）。guest 在 app 的主執行緒呼叫 listener；已移除的 listener 不呼叫 |
+| `webview.reply` | guest → host | `id`、`reply`；body 是訊息 | `JavaScriptReplyProxy.postMessage`：物件的 `onmessage` 與 listener 收到 `{data, ports: []}`；文件已換掉或 listener 已移除就丟棄 |
 
-host 重新連上時，guest 為每個還在的 WebView 再送一次 `webview.create`，provider 重送設定、JS 物件並重新載入目前的網址，`WebViewRelay` 也重新要求 cookie。
+host 重新連上時，guest 為每個還在的 WebView 再送一次 `webview.create`，provider 重送設定、JS 物件、文件開始腳本與 listener 並重新載入目前的網址，`WebViewRelay` 也重新要求 cookie。

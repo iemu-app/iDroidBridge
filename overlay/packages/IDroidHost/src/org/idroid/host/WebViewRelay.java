@@ -52,6 +52,8 @@ public final class WebViewRelay extends ContentProvider {
     /** The page asks for a URL the guest serves; the application answers it ("respond", "data", "end"). */
     static final int REQUEST = 9;
     static final int CANCEL = 10;
+    /** A page posted on an object of the application's message listener (AndroidX addWebMessageListener). */
+    static final int MESSAGE = 11;
 
     /** Region ids of WebViews, above those test applications use. */
     private static final AtomicInteger sNextId = new AtomicInteger(0x10000);
@@ -220,6 +222,27 @@ public final class WebViewRelay extends ContentProvider {
                             .put("failed", in.getBoolean("failed")), null);
                     break;
                 }
+                case "addscript":
+                    link.send(Frame.header("webview.script.add").put("id", id).put("script", in.getInt("script"))
+                            .put("rules", rules(in)), in.getString("source", "").getBytes(StandardCharsets.UTF_8));
+                    break;
+                case "removescript":
+                    link.send(Frame.header("webview.script.remove").put("id", id).put("script", in.getInt("script")),
+                            null);
+                    break;
+                case "addlistener":
+                    link.send(Frame.header("webview.listener.add").put("id", id).put("name", in.getString("name", ""))
+                            .put("rules", rules(in)), null);
+                    break;
+                case "removelistener":
+                    link.send(Frame.header("webview.listener.remove").put("id", id)
+                            .put("name", in.getString("name", "")), null);
+                    break;
+                case "reply":
+                    // The host's reply numbers belong to the view, so a reply reaches only its own pages.
+                    link.send(Frame.header("webview.reply").put("id", id).put("reply", in.getInt("reply")),
+                            in.getString("message", "").getBytes(StandardCharsets.UTF_8));
+                    break;
                 default:
                     return null;
             }
@@ -228,6 +251,14 @@ public final class WebViewRelay extends ContentProvider {
             return null;
         }
         return out;
+    }
+
+    /** A call's origin rules (Origins in the provider) as JSON. */
+    private static JSONArray rules(Bundle in) {
+        JSONArray rules = new JSONArray();
+        String[] given = in.getStringArray("rules");
+        if (given != null) for (String rule : given) rules.put(rule);
+        return rules;
     }
 
     /** The view or its application went away: so does the host's web view. */
@@ -336,6 +367,15 @@ public final class WebViewRelay extends ContentProvider {
                 data.putInt("req", request);
                 break;
             }
+            case "webview.message":
+                what = MESSAGE;
+                id = header.optInt("id", -1);
+                data.putString("name", header.optString("name"));
+                data.putString("origin", header.optString("origin", "null"));
+                data.putBoolean("main", header.optBoolean("main"));
+                data.putInt("reply", header.optInt("reply"));
+                data.putString("message", new String(frame.body, StandardCharsets.UTF_8));
+                break;
             case "webview.decide":
                 what = DECIDE;
                 id = header.optInt("id", -1);

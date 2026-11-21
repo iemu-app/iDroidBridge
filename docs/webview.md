@@ -35,7 +35,7 @@ provider 的程式碼跑在每個 app 自己的程序裡，而 app 不能開 vso
 - 一個平台簽章的系統套件。`config_webview_packages.xml`（framework overlay，放在 system_ext，才蓋得過 LineageOS 在 product 的清單）把它列在第一個，成為預設；Chromium WebView 列在後面，到 W4 拿掉以前都可以在開發者選項裡切回去。
 - `WebViewProvider` 的呼叫轉成通道上的 RPC。同步的 getter（`getUrl`、`getTitle`、`canGoBack`、`getProgress`…）讀 guest 端的快取，由 host 推送的導覽事件更新，不等 host。
 - 回呼（`WebViewClient`、`WebChromeClient`）由 host 事件觸發，在 app 的 UI thread 執行。需要回傳值的（`shouldOverrideUrlLoading`、`onJsAlert` 的結果）由 host 端的 WKWebView delegate 等 guest 的回答（completion handler 本來就是非同步的）。
-- `androidx.webkit` 的擴充（`WebViewFeature`）一律回報不支援，app 會自己退回標準 API。
+- `androidx.webkit` 的擴充（`WebViewFeature`）：provider 帶 AndroidX 的 glue（`org.chromium.support_lib_glue.SupportLibReflectionUtil`，`Compat`），只回報實作了的功能（設定類、`DOCUMENT_START_SCRIPT`、`WEB_MESSAGE_LISTENER`），其餘回報不支援，app 自己退回標準 API。
 
 ### 畫面合成
 
@@ -54,6 +54,7 @@ guest 用 `drm_hwcomposer` 透過 virtio-gpu 輸出單一 scanout，整個畫面
 |---|---|
 | 載入、導覽、JS 執行、對話框、SSL 錯誤、下載、設定 | 直接對應 WKWebView 的 API 與 delegate |
 | `addJavascriptInterface`（同步、有回傳值） | 注入一段 JS，用 `prompt()` 做同步呼叫；WKUIDelegate 的 prompt handler 會讓 JS 停住等結果 |
+| AndroidX `addDocumentStartJavaScript`、`addWebMessageListener` | 每個文件開始時以 WKUserScript 注入所有 frame，順序是 JS interface、listener 的物件、文件開始腳本；JS 依 frame 的 origin（`guest-` scheme 換回原本的）比對規則，規則與 Chromium 相同，由 provider 檢查（不合法就拋 `IllegalArgumentException`）。規則含 `*` 的腳本原樣注入，其他包在只有符合的 frame 才執行的區塊裡（頂層的 `let`／`const`／`class` 因此只在腳本內）。物件經 `WKScriptMessageHandler` 送訊息，host 依 `WKScriptMessage.frameInfo` 的 origin 再檢查一次；`JavaScriptReplyProxy` 的回覆以 `evaluateJavaScript(in: frame)` 送回發訊息的物件，文件換掉就丟棄。限制：只有字串（沒有 `WEB_MESSAGE_ARRAY_BUFFER`、MessagePort）；有 listener 的 app，頁面看得到 `window.webkit`（注入的腳本會刪，WebKit 不讓刪時就留著） |
 | `CookieManager`（同步） | guest 端鏡像快取，由 WKHTTPCookieStore 的觀察者更新 |
 | app 自己的檔案與 `shouldInterceptRequest` | guest 服務的網址改用 `guest-` 開頭的 scheme，WKWebView 以 WKURLSchemeHandler 向 guest 要內容：`file:///android_asset/a.html` 在裝置上是 `guest-file://localhost/android_asset/a.html`，`content:` 是 `guest-content:`。app 的 `loadUrl` 載入 http(s) 網址而它的 client 有覆寫 `shouldInterceptRequest` 時，provider 先在背景執行緒問 client 主框架；client 回答了，這個 origin 就改用 `guest-https:`（WebViewAssetLoader、Capacitor、Cordova 的做法），頁面的相對網址都回到 client，client 不回答的才由 guest 上網抓。頁面的 `location` 看得到 `guest-` scheme，app 的回呼與 getter 都換回原本的網址。限制：一般網站的子資源不經過 client（WKWebView 不能攔 http(s)），頁面以絕對網址引用自服務 origin 的子資源時會走網路 |
 | 輸入 | WKWebView 自己叫出 iOS 鍵盤；guest 的輸入法不參與 |

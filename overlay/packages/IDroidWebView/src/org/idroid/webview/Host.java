@@ -25,6 +25,7 @@ final class Host {
     static final int DOWNLOAD = 8;
     static final int REQUEST = 9;
     static final int CANCEL = 10;
+    static final int MESSAGE = 11;
 
     private Host() {}
 

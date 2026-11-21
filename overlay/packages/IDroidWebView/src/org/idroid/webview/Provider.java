@@ -60,6 +60,7 @@ import org.json.JSONObject;
 
 import java.io.BufferedWriter;
 import java.io.File;
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -108,6 +109,9 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     private String mDataBase;
     /** The client's answer for the main frame the WebView loads, asked before the load. */
     private WebResourceResponse mPrefetched;
+    /** The scripts and message listeners AndroidX WebKit has the WebView inject. */
+    private final Injection mInjection;
+    private InvocationHandler mCompat;
 
     // The page as last reported.
     private String mUrl;
@@ -121,6 +125,13 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
         mWebView = webView;
         mPrivate = privateAccess;
         mContext = webView.getContext();
+        mInjection = new Injection(webView, this::call);
+    }
+
+    /** The WebView's side of AndroidX WebKit's boundary (Compat). */
+    synchronized InvocationHandler compat() {
+        if (mCompat == null) mCompat = mInjection.boundary();
+        return mCompat;
     }
 
     // ---- WebViewProvider ----
@@ -719,6 +730,7 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
             case Host.RECONNECTED:
                 sendSettings();
                 sendInterfaces();
+                mInjection.resend();
                 if (mUrl != null && !mUrl.isEmpty()) loadUrl(mUrl);
                 break;
             case Host.INVOKE: {
@@ -745,6 +757,9 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
             }
             case Host.CANCEL:
                 Loader.cancel(data.getInt("req"));
+                break;
+            case Host.MESSAGE:
+                mInjection.deliver(data);
                 break;
             default:
                 return false;
