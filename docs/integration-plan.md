@@ -1,6 +1,6 @@
 # 深度整合開發計畫
 
-iDroid 在 iOS 27 上以 App Store 版本執行 Android（LineageOS 24 / Android 17），不使用 JIT。整合的方向是 WSL1 式的：網路與檔案直接使用 iOS 的，系統服務盡量交給 iOS，效能靠 AoT 與繪圖路徑最佳化。
+iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執行 Android（LineageOS 24 / Android 17），不使用 JIT。整合的方向是 WSL1 式的：網路與檔案直接使用 iOS 的，系統服務盡量交給 iOS，效能靠 AoT 與繪圖路徑最佳化。
 
 ## 原則
 
