@@ -52,9 +52,9 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 
 | 項目 | 狀態 | 說明 |
 |---|---|---|
-| guest 的 TCP／UDP 走 iOS socket（含 loopback 監聽） | ✅ Mac／🟡 iOS | Android 的 DHCP、10.0.2.0/24、multicast 留在 guest 自己的協定堆疊 |
+| guest 的 TCP／UDP 走 iOS socket（含監聽：127.0.0.1 僅本機，0.0.0.0／:: 對網路開放） | ✅ Mac／🟡 iOS | Android 的 DHCP、10.0.2.0/24、multicast 留在 guest 自己的協定堆疊 |
 | ping、traceroute（ICMP datagram socket） | ✅ Mac | |
-| Andarium 預設開啟 host sockets（loopback） | 🟡 | runtime API 31 |
+| Andarium 預設開啟 host sockets（network；帶 host forward 的自動化啟動仍為 loopback） | 🟡 | runtime API 31 |
 | 網路狀態對齊 iOS（NWPathMonitor → Android 連線狀態） | ✅ Mac／Simulator | NWPathMonitor 的計量狀態對到 Android 的連線狀態（`network.state`）；Wi-Fi／行動網路的實際切換待實機 |
 | DNS 改走 iOS 解析器 | ⚪ | 目前仍經 10.0.2.3 |
 | iOS「區域網路」權限提示、UDP traceroute 的錯誤佇列、VpnService | ⚪ | |
