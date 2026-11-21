@@ -14,3 +14,8 @@ allow idroid_host_app system_api_service:service_manager find;
 # so listening is the only direction there is.
 typeattribute idroid_host_app unconstrained_vsock_violators;
 allow idroid_host_app self:vsock_socket { create bind listen accept read write getattr getopt setopt shutdown };
+
+# The host's browser screen draws with EGL, whose libdrm enumeration stats the
+# primary DRM node and skips it when the stat fails (Kernarium's
+# graphics_device.te explains why that node stays denied).
+dontaudit idroid_host_app graphics_device:chr_file getattr;
