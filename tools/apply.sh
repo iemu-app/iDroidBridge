@@ -11,6 +11,8 @@ AOSP_SOURCE=
 # Prebuilt applications the repository names by digest and does not hold.
 PREBUILTS=$(dirname -- "$REPO_ROOT")/prebuilts
 KERNEL_ARTIFACT=
+# Repositories that options copy in (config/options.toml), beside this one.
+REPOSITORIES=${IDROID_REPOSITORIES:-$(dirname -- "$REPO_ROOT")}
 
 fail() { printf 'apply: %s\n' "$*" >&2; exit 1; }
 
@@ -89,7 +91,8 @@ python3 "$REPO_ROOT/tools/check-privapp-allowlist.py" --aosp-source "$AOSP_SOURC
 # The options not chosen keep their directories, and their prebuilts, out of
 # the tree: an Android.bp naming an APK that is not there stops the build.
 excludes=(--exclude README.md)
-unchosen=$(python3 "$REPO_ROOT/tools/idroid-config.py" overlay-excludes) ||
+config=(python3 "$REPO_ROOT/tools/idroid-config.py" --repositories "$REPOSITORIES")
+unchosen=$("${config[@]}" overlay-excludes) ||
 	fail "config/idroid.config does not check out"
 for directory in $unchosen; do
 	excludes+=(--exclude "/$directory/")
@@ -99,8 +102,19 @@ rsync -a --delete --delete-excluded --checksum "${excludes[@]}" \
 	"$REPO_ROOT/overlay/" "$AOSP_SOURCE/vendor/idroid/"
 generate=(--aosp-source "$AOSP_SOURCE")
 [ -z "$KERNEL_ARTIFACT" ] || generate+=(--kernel-artifact "$KERNEL_ARTIFACT")
-python3 "$REPO_ROOT/tools/idroid-config.py" generate "${generate[@]}" ||
+"${config[@]}" generate "${generate[@]}" ||
 	fail "the configuration does not fit this build"
+# The chosen options' repositories, each exactly at its pinned commit
+# (pin/repositories.toml); the rsync above removed any earlier copy.
+copied=$("${config[@]}" repositories) || fail "the configuration's repositories do not check out"
+while read -r name commit; do
+	[ -n "$name" ] || continue
+	mkdir -p "$AOSP_SOURCE/vendor/idroid/repositories/$name"
+	git -C "$REPOSITORIES/$name" archive "$commit" |
+		tar -x -C "$AOSP_SOURCE/vendor/idroid/repositories/$name" ||
+		fail "$name: commit $commit could not be copied"
+	printf 'apply: %s copied at %s\n' "$name" "$commit"
+done <<< "$copied"
 for lock in "$AOSP_SOURCE"/vendor/idroid/packages/*/prebuilts.lock; do
 	[ -f "$lock" ] || continue
 	package=$(basename "$(dirname "$lock")")
@@ -119,5 +133,8 @@ done
 # companion of the release's own provenance, for the source it corresponds to.
 revision=$(git -C "$REPO_ROOT" rev-parse HEAD)
 [ -z "$(git -C "$REPO_ROOT" status --porcelain)" ] || revision="$revision-dirty"
-printf '%s\n' "$revision" > "$AOSP_SOURCE/vendor/idroid/config/revision.txt"
+{
+	printf '%s\n' "$revision"
+	[ -z "$copied" ] || printf '%s\n' "$copied"
+} > "$AOSP_SOURCE/vendor/idroid/config/revision.txt"
 printf 'apply: overlay synchronized to vendor/idroid at %s\n' "$revision"

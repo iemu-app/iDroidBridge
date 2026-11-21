@@ -36,9 +36,20 @@ tools/menuconfig.sh
 | `priv_apps` | 預載的 privileged app（Android.bp 要有 `privileged: true`），例如 Play 服務 |
 | `apps` | 預載的一般 app（Android.bp 不能是 privileged），例如 KernelSU manager、DuckDuckGo、DeviceChecker |
 | `packages` | 其他放進 `PRODUCT_PACKAGES` 的 module |
+| `repositories` | 本倉庫旁邊的獨立 git repo（例如 `devicechecker`）：建置時照 `pin/repositories.toml` 釘的 commit 用 `git archive` 匯出到 `vendor/idroid/repositories/<名稱>`，裡面的 Android.bp 照常被 Soong 讀到；app 的 privileged／一般檢查也看那個 commit 的 Android.bp |
 | `kernel` | kernel 設定必須有的行；沒選這個選項時，其中設為 `y` 的 symbol 在 kernel 裡必須是關的 |
 
-產生的 `options.mk` 把 `priv_apps`、`apps`、`packages` 加進 `PRODUCT_PACKAGES`，並把所有預載 app（privileged 與一般）加進 `PRODUCT_DEXPREOPT_SPEED_APPS`：guest 沒有 JIT，預載 app 在建置時以 `speed` 完整 AoT 編譯。映像的 `/product/etc/idroid/build-config.txt` 是建置時的 `config/idroid.config`，給報告與除錯用。
+產生的 `options.mk` 把 `priv_apps`、`apps`、`packages` 加進 `PRODUCT_PACKAGES`，並把所有預載 app（privileged 與一般）加進 `PRODUCT_DEXPREOPT_SPEED_APPS`：guest 沒有 JIT，預載 app 在建置時以 `speed` 完整 AoT 編譯。映像的 `/product/etc/idroid/build-config.txt` 是建置時的 `config/idroid.config`，`revision.txt` 第一行是本倉庫的 commit，之後每行是一個匯入的 repo 與它的 commit，給報告與除錯用。
+
+## 獨立 repo 的選項
+
+DeviceChecker 這類自己有 git repo 的 app 放在本倉庫旁邊（`../devicechecker`；建置機上也一樣，或用 `IDROID_REPOSITORIES` 指定上層目錄）。更新流程：
+
+```bash
+tools/idroid-config.py pin devicechecker
+```
+
+它把那個 repo 目前的 HEAD 寫進 `pin/repositories.toml`（repo 有未提交的修改時拒絕），然後提交本倉庫。建置只用釘住的 commit，不看 repo 的工作目錄。
 
 kernel 的部分（例如 KernelSU 的 `CONFIG_KSU`）由 kernel 自己的 `#ifdef CONFIG_...` 決定，建在 kernel artifact 裡。`tools/apply.sh --kernel-artifact PATH` 拿 artifact 的 `kernel/config` 檢查：選了 KernelSU 卻用沒有它的 kernel，或沒選 root 卻用有 KernelSU 的 kernel，建置都會停。建 kernel 用的設定片段：
 
@@ -49,7 +60,7 @@ tools/idroid-config.py kernel-fragment
 ## 加一個選項
 
 1. 在 `Kconfig` 對的選單加一個 `config`：Root、Play 服務放在它們的 `choice` 裡，預載 app 是一般的 `bool`。寫上 `help`。
-2. 放進映像的東西放在 `overlay/` 的一個目錄（通常是 `overlay/packages/<名稱>/`，prebuilt APK 用 `prebuilts.lock` 指定 SHA-256，見 `tools/apply.sh`）。
+2. 放進映像的東西放在 `overlay/` 的一個目錄（通常是 `overlay/packages/<名稱>/`，prebuilt APK 用 `prebuilts.lock` 指定 SHA-256，見 `tools/apply.sh`），或是旁邊的獨立 repo（`repositories`，再用 `pin` 釘住）。
 3. 在 `config/options.toml` 加 `[option.<SYMBOL>]`。
 4. `tools/menuconfig.sh --olddefconfig`（或在選單裡選它），提交 `config/idroid.config`。
 5. `python3 -m unittest discover -s tools -p 'test_*.py'`。

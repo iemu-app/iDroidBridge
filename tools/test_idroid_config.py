@@ -103,22 +103,15 @@ class EffectTests(unittest.TestCase):
                         privileged: true,
                     }
                     """,
-                "packages/DeviceChecker/Android.bp": """\
-                    android_app {
-                        name: "DeviceChecker",
-                        privileged: true,
-                    }
-                    """,
             })
             tool.check_effects(["PLAY_SERVICES_MICROG"], OPTIONS, root)
-            with self.assertRaisesRegex(tool.ConfigError, "DeviceChecker as ordinary"):
-                tool.check_effects(["PRELOAD_DEVICECHECKER"], OPTIONS, root)
             with self.assertRaisesRegex(tool.ConfigError, "overlay/packages/DuckDuckGo, which does not exist"):
                 tool.check_effects(["PRELOAD_DUCKDUCKGO"], OPTIONS, root)
 
     def test_unchosen_options_keep_their_directories_out(self) -> None:
         excluded = tool.overlay_excludes(["ROOT_NONE", "PLAY_SERVICES_MICROG", "PRELOAD_DEVICECHECKER"], OPTIONS)
         self.assertEqual(excluded, ["packages/DuckDuckGo", "packages/KernelSU"])
+        self.assertNotIn("packages/DeviceChecker", tool.overlay_excludes(["ROOT_NONE"], OPTIONS))
         excluded = tool.overlay_excludes(["ROOT_NONE", "PLAY_SERVICES_NONE"], OPTIONS)
         self.assertIn("packages/microG", excluded)
 
@@ -130,6 +123,40 @@ class EffectTests(unittest.TestCase):
             self.assertIn(module, speed)
         self.assertIn("build-config.txt", text)
         self.assertNotIn("PRODUCT_PACKAGES", tool.options_makefile(["ROOT_NONE"], OPTIONS, "config"))
+
+
+class RepositoryTests(unittest.TestCase):
+    def test_an_option_takes_a_repository_at_its_pinned_commit(self) -> None:
+        import subprocess
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repository = root / "devicechecker"
+            repository.mkdir()
+            run = lambda *a: subprocess.run(["git", "-C", str(repository), *a], check=True, capture_output=True)
+            run("init", "-q", "-b", "main")
+            (repository / "Android.bp").write_text('android_app {\n    name: "DeviceChecker",\n}\n')
+            run("add", "Android.bp")
+            run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "one")
+            overlay = root / "overlay"
+            overlay.mkdir()
+            pins_path = root / "repositories.toml"
+            with self.assertRaisesRegex(tool.ConfigError, "does not pin"):
+                tool.check_effects(["PRELOAD_DEVICECHECKER"], OPTIONS, overlay, {}, root)
+            commit = tool.pin(pins_path, "devicechecker", repository)
+            pins = tool.read_pins(pins_path)
+            self.assertEqual(pins, {"devicechecker": commit})
+            tool.check_effects(["PRELOAD_DEVICECHECKER"], OPTIONS, overlay, pins, root)
+            self.assertEqual(tool.chosen_repositories(["PRELOAD_DEVICECHECKER"], OPTIONS, pins),
+                             [("devicechecker", commit)])
+            # A module that turned privileged at the pinned commit is refused.
+            (repository / "Android.bp").write_text('android_app {\n    name: "DeviceChecker",\n    privileged: true,\n}\n')
+            run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-am", "two")
+            pins = {"devicechecker": tool.pin(pins_path, "devicechecker", repository)}
+            with self.assertRaisesRegex(tool.ConfigError, "as ordinary"):
+                tool.check_effects(["PRELOAD_DEVICECHECKER"], OPTIONS, overlay, pins, root)
+            # A pin the repository does not have is refused.
+            with self.assertRaisesRegex(tool.ConfigError, "cat-file"):
+                tool.check_effects(["PRELOAD_DEVICECHECKER"], OPTIONS, overlay, {"devicechecker": "0" * 40}, root)
 
 
 class KernelTests(unittest.TestCase):

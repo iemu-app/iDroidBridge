@@ -11,6 +11,8 @@ exist, privileged where options.toml says so and ordinary where it does not.
 
   check                     the checks alone, and what the configuration chooses
   overlay-excludes          the overlay directories of the options not chosen
+  repositories              the chosen options' repositories and their pinned commits
+  pin NAME                  pins repository NAME at its current HEAD (pin/repositories.toml)
   kernel-fragment           the kernel configuration lines the chosen options need
   generate --aosp-source D  writes vendor/idroid/config/options.mk (the packages and
                             the ahead-of-time list) and build-config.txt; with
@@ -24,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import subprocess
 import sys
 import tomllib
 from dataclasses import dataclass, field
@@ -188,6 +191,10 @@ class Effects:
     apps: list[str]
     packages: list[str]
     kernel: list[str]
+    repositories: list[str] = field(default_factory=list)
+
+
+FIELDS = ("overlay", "priv_apps", "apps", "packages", "kernel", "repositories")
 
 
 def read_options(path: Path, menu: Menu) -> dict[str, Effects]:
@@ -200,10 +207,10 @@ def read_options(path: Path, menu: Menu) -> dict[str, Effects]:
     for name, table in document.get("option", {}).items():
         if name not in menu.symbols:
             raise ConfigError(f"{path.name}: option.{name} is not in Kconfig")
-        extra = set(table) - {"overlay", "priv_apps", "apps", "packages", "kernel"}
+        extra = set(table) - set(FIELDS)
         if extra:
             raise ConfigError(f"{path.name}: option.{name} has unknown fields {', '.join(sorted(extra))}")
-        effects = Effects(*(list(table.get(key, [])) for key in ("overlay", "priv_apps", "apps", "packages", "kernel")))
+        effects = Effects(*(list(table.get(key, [])) for key in FIELDS))
         for line in effects.kernel:
             if not re.fullmatch(r"CONFIG_[A-Z0-9_]+=(y|m|\".*\"|[0-9]+)|# CONFIG_[A-Z0-9_]+ is not set", line):
                 raise ConfigError(f"{path.name}: option.{name} has a kernel line that is not a configuration line: {line!r}")
@@ -211,19 +218,54 @@ def read_options(path: Path, menu: Menu) -> dict[str, Effects]:
     return options
 
 
+def add_modules(modules: dict[str, tuple[str, str]], source: str, text: str) -> None:
+    """The modules of one Android.bp: name to (file, block text)."""
+    for block in re.finditer(r"^[A-Za-z_]+\s*\{.*?^\}", text, re.MULTILINE | re.DOTALL):
+        if match := re.search(r'^\s+name:\s*"([^"]+)"', block.group(0), re.MULTILINE):
+            modules[match.group(1)] = (source, block.group(0))
+
+
 def module_blocks(overlay: Path) -> dict[str, tuple[str, str]]:
-    """Every module of the overlay's Android.bp files: name to (file, block text)."""
+    """Every module of the overlay's Android.bp files."""
     modules: dict[str, tuple[str, str]] = {}
     for bp in sorted(overlay.rglob("Android.bp")):
-        text = bp.read_text(encoding="utf-8")
-        for block in re.finditer(r"^[A-Za-z_]+\s*\{.*?^\}", text, re.MULTILINE | re.DOTALL):
-            if match := re.search(r'^\s+name:\s*"([^"]+)"', block.group(0), re.MULTILINE):
-                modules[match.group(1)] = (str(bp.relative_to(overlay.parent)), block.group(0))
+        add_modules(modules, str(bp.relative_to(overlay.parent)), bp.read_text(encoding="utf-8"))
     return modules
 
 
-def check_effects(on: list[str], options: dict[str, Effects], overlay: Path) -> None:
+def git(repository: Path, *arguments: str) -> str:
+    result = subprocess.run(["git", "-C", str(repository), *arguments], capture_output=True, text=True)
+    if result.returncode != 0:
+        raise ConfigError(f"git {' '.join(arguments)} in {repository}: {result.stderr.strip()}")
+    return result.stdout
+
+
+def read_pins(path: Path) -> dict[str, str]:
+    """pin/repositories.toml: each repository's commit, which the build copies in."""
+    if not path.exists():
+        return {}
+    with path.open("rb") as stream:
+        document = tomllib.load(stream)
+    pins: dict[str, str] = {}
+    for name, table in document.items():
+        commit = table.get("commit", "") if isinstance(table, dict) else ""
+        if not re.fullmatch(r"[0-9a-f]{40}", commit):
+            raise ConfigError(f"{path.name}: {name} has no full commit hash")
+        pins[name] = commit
+    return pins
+
+
+def repository_modules(modules: dict[str, tuple[str, str]], repository: Path, commit: str) -> None:
+    """Adds the modules of every Android.bp the repository has at the commit."""
+    for path in git(repository, "ls-tree", "-r", "--name-only", commit).splitlines():
+        if path == "Android.bp" or path.endswith("/Android.bp"):
+            add_modules(modules, f"{repository.name}/{path}", git(repository, "show", f"{commit}:{path}"))
+
+
+def check_effects(on: list[str], options: dict[str, Effects], overlay: Path,
+                  pins: dict[str, str] | None = None, repositories: Path | None = None) -> None:
     modules = module_blocks(overlay)
+    pins = pins or {}
     seen: dict[str, str] = {}
     for name in on:
         effects = options.get(name)
@@ -232,6 +274,13 @@ def check_effects(on: list[str], options: dict[str, Effects], overlay: Path) -> 
         for directory in effects.overlay:
             if not (overlay / directory).is_dir():
                 raise ConfigError(f"{name} needs overlay/{directory}, which does not exist")
+        for repository in effects.repositories:
+            if repository not in pins:
+                raise ConfigError(f"{name} needs the repository {repository}, which pin/repositories.toml does not pin")
+            if repositories is None or not (repositories / repository / ".git").exists():
+                raise ConfigError(f"{name} needs the repository {repository} beside this one")
+            git(repositories / repository, "cat-file", "-e", f"{pins[repository]}^{{commit}}")
+            repository_modules(modules, repositories / repository, pins[repository])
         for module in effects.priv_apps + effects.apps + effects.packages:
             if module in seen:
                 raise ConfigError(f"{module} comes from both {seen[module]} and {name}")
@@ -248,6 +297,11 @@ def check_effects(on: list[str], options: dict[str, Effects], overlay: Path) -> 
 def overlay_excludes(on: list[str], options: dict[str, Effects]) -> list[str]:
     wanted = {directory for name in on for directory in options.get(name, Effects([], [], [], [], [])).overlay}
     return sorted({d for name, effects in options.items() if name not in on for d in effects.overlay} - wanted)
+
+
+def chosen_repositories(on: list[str], options: dict[str, Effects], pins: dict[str, str]) -> list[tuple[str, str]]:
+    names = sorted({r for name in on if name in options for r in options[name].repositories})
+    return [(name, pins[name]) for name in names]
 
 
 def kernel_lines(on: list[str], options: dict[str, Effects]) -> list[str]:
@@ -299,12 +353,29 @@ def options_makefile(on: list[str], options: dict[str, Effects], source: str) ->
     )
 
 
-def load(args: argparse.Namespace) -> tuple[Menu, list[str], dict[str, Effects]]:
+def load(args: argparse.Namespace) -> tuple[Menu, list[str], dict[str, Effects], dict[str, str]]:
     menu = read_kconfig(args.kconfig)
     on = chosen(menu, read_config(args.config))
     options = read_options(args.options, menu)
-    check_effects(on, options, args.overlay)
-    return menu, on, options
+    pins = read_pins(args.pins)
+    check_effects(on, options, args.overlay, pins, args.repositories)
+    return menu, on, options, pins
+
+
+def pin(path: Path, name: str, repository: Path) -> str:
+    """Records repository NAME's HEAD in the pin file, keeping the other entries."""
+    commit = git(repository, "rev-parse", "HEAD").strip()
+    if git(repository, "status", "--porcelain").strip():
+        raise ConfigError(f"{repository} has uncommitted changes: commit them first")
+    pins = read_pins(path)
+    pins[name] = commit
+    text = ("# The commit of each repository beside this one that an option copies into\n"
+            "# the build (config/options.toml, repositories). tools/idroid-config.py pin\n"
+            "# NAME records a repository's HEAD.\n")
+    for key in sorted(pins):
+        text += f'\n[{key}]\ncommit = "{pins[key]}"\n'
+    path.write_text(text, encoding="utf-8")
+    return commit
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -313,20 +384,32 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", type=Path, default=REPO_ROOT / "config/idroid.config")
     parser.add_argument("--options", type=Path, default=REPO_ROOT / "config/options.toml")
     parser.add_argument("--overlay", type=Path, default=REPO_ROOT / "overlay")
+    parser.add_argument("--pins", type=Path, default=REPO_ROOT / "pin/repositories.toml")
+    parser.add_argument("--repositories", type=Path, default=REPO_ROOT.parent,
+                        help="the directory holding the repositories options copy in (default: beside this one)")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check")
     commands.add_parser("overlay-excludes")
+    commands.add_parser("repositories")
+    pinning = commands.add_parser("pin")
+    pinning.add_argument("name")
     commands.add_parser("kernel-fragment")
     generate = commands.add_parser("generate")
     generate.add_argument("--aosp-source", type=Path, required=True)
     generate.add_argument("--kernel-artifact", type=Path)
     args = parser.parse_args(argv)
     try:
-        menu, on, options = load(args)
+        if args.command == "pin":
+            commit = pin(args.pins, args.name, args.repositories / args.name)
+            print(f"pinned {args.name} at {commit}")
+            return 0
+        menu, on, options, pins = load(args)
         if args.command == "check":
             print("chosen: " + (" ".join(on) or "nothing"))
         elif args.command == "overlay-excludes":
             print("\n".join(overlay_excludes(on, options)))
+        elif args.command == "repositories":
+            print("\n".join(f"{name} {commit}" for name, commit in chosen_repositories(on, options, pins)))
         elif args.command == "kernel-fragment":
             print("\n".join(kernel_lines(on, options)))
         elif args.command == "generate":

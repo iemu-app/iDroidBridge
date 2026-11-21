@@ -12,6 +12,9 @@
 #              Android.bp), such as Play services
 #   apps       ordinary applications it preloads
 #   packages   other modules for PRODUCT_PACKAGES
+#   repositories
+#              repositories beside this one that the build copies in, at the
+#              commit pin/repositories.toml names, to vendor/idroid/repositories
 #   kernel     lines the kernel artifact's configuration must have; the
 #              symbols set to y here must be off when the option is not chosen
 #
@@ -40,5 +43,5 @@ overlay = ["packages/DuckDuckGo"]
 apps = ["DuckDuckGo"]
 
 [option.PRELOAD_DEVICECHECKER]
-overlay = ["packages/DeviceChecker"]
+repositories = ["devicechecker"]
 apps = ["DeviceChecker"]
