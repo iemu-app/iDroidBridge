@@ -11,16 +11,16 @@ package {
 //
 // A bundled application's libraries are never extracted on the device; the
 // package manager maps them from the APK, which needs them stored. So the
-// Services are imported as presigned: the build stores the libraries (only
-// arm64 and arm are kept) and aligns them. That rewrites the ZIP and drops
-// the APK Signature Scheme v2 block, but the v1 signature still holds, and
-// for an APK on a system partition the package manager takes the
-// certificates without verifying the whole file.
+// Services are imported as presigned: the build stores the libraries and
+// aligns them. That rewrites the ZIP and drops the APK Signature Scheme v2
+// block, but the v1 signature still holds, and for an APK on a system
+// partition the package manager takes the certificates without verifying the
+// whole file. Every entry stays, the x86 libraries too: the package manager's
+// JAR reader refuses an APK whose signed manifest names a file it lacks.
 android_app_import {
     name: "GmsCore",
     apk: "com.google.android.gms.apk",
     presigned: true,
-    strip_unused_jni_arch: true,
     compile_multilib: "both",
     privileged: true,
     system_ext_specific: true,

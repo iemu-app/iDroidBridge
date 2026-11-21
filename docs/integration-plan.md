@@ -148,7 +148,7 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 | release `idroid-r12`（剪貼簿貼上時才讀、照片進 iOS 相簿、移除 Glimpse） | ✅ | Mac 與 Simulator 全部通過 |
 | iOS runtime framework 重新打包為 ABI 30 | ✅ | runtime API 32（`android_host_data_path`） |
 | Andarium 接受新 release、iOS 實機測試 | 🟡 | 已接受 `idroid-r19`；Mac 上 57 項檢查、Simulator 上以 Andarium 為主機跑過檔案、照片匯出、背景切換、外觀、剪貼簿、照片選擇器、相機、分享、Quick Look、定位、AAC、分享進 Android、原生區塊與 r18→r19 升級（Simulator 的 hwui 改用 GL，因為它沒有 Vulkan）；AppStore 組態 IPA 交給使用者側載，清單只列實機項目，定位、通知、震動、AAC、ClearKey 由測試 app 在畫面上判定（`test-checklist-r19.md`） |
-| microG | 🟡 | microG Services 與 Companion v0.3.18（microG 發布、以 microG 金鑰簽章的 APK 原樣放入 system_ext 的 priv-app；LineageOS 只讓這把金鑰簽的這兩個套件冒用 Google 的憑證，Kernarium route p0007 讓 user build 也適用）。Services 以 presigned 匯入：內建 app 的原生函式庫在裝置上不會解出，要從 APK 直接載入，所以建置時把函式庫在 APK 內改為不壓縮並對齊（只留 arm64 與 arm）。這會去掉 v2 簽章區塊，但 v1 簽章仍有效，system 分割區上的 APK 只取憑證、不驗整個檔案。待 release 驗證 |
+| microG | 🟡 | microG Services 與 Companion v0.3.18（microG 發布、以 microG 金鑰簽章的 APK 原樣放入 system_ext 的 priv-app；LineageOS 只讓這把金鑰簽的這兩個套件冒用 Google 的憑證，Kernarium route p0007 讓 user build 也適用）。Services 以 presigned 匯入：內建 app 的原生函式庫在裝置上不會解出，要從 APK 直接載入，所以建置時把函式庫在 APK 內改為不壓縮並對齊（所有 ABI 都留著：簽章清單列出的檔案少一個，PackageManager 的 JAR 讀取就拒絕；r24 因此沒裝上）。這會去掉 v2 簽章區塊，但 v1 簽章仍有效，system 分割區上的 APK 只取憑證、不驗整個檔案。待 release 驗證 |
 | release 出處記錄本倉庫的版本 | ✅ | `/product/etc/idroid/revision.txt` 記錄本倉庫的 commit（GPL 對應原始碼：Kernarium fork、本倉庫、LineageOS 版本釘選、kernel） |
 | 精簡預裝 app | ✅ | 桌面只剩「檔案」與「設定」；Kernarium 的建置檢查與 target-files 驗證器拒絕移除的套件再出現 |
 | 品牌 | 🟡 | app 名稱改為「iDroid Emu」（主畫面、權限說明、所有提到 app 的訊息；console 前綴與 bundle、執行檔名稱不變）。圖示與 bundle ID 沿用；guest 的 Build.BRAND／MODEL 仍是 Andarium |
