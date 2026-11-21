@@ -9,11 +9,18 @@
 - 同一個長時間的程序，JIT 比 gadget 快 1.8 倍（md5：gadget 約原生的 14%，JIT 約 25%）。Android UI 上 JIT 反而慢：每個程序都要重新翻譯，快取一直被清掉。
 - 推論：用 JIT 的程式碼品質做 AoT，每幀 CPU 最多省約 1.5 倍。上限來自軟體 MMU：每次記憶體存取都要查 TLB。
 
-## 參考：Twoyi 的 iOS 版
+## 參考：Twoyi 的 iOS 版（1.2.0，靜態分析）
 
-官網寫的：iOS 15 以上、Android 13、只能側載；沒有 JIT；系統程式碼在建置 Twoyi 時翻譯成原生 ARM64；沒有 Linux kernel，由自己的 runtime 提供 Android 需要的 kernel 介面；約 3 秒進桌面；支援大部分 64 位元 app，不支援 32 位元。iOS 版不開源。
+官網：iOS 15 以上、Android 13、側載；沒有 JIT；系統程式碼在建置時翻譯成原生 ARM64；沒有 Linux kernel，由自己的 runtime 提供 kernel 介面；約 3 秒進桌面。IPA 不開源，以下是看檔案結構、區段大小、符號名稱與一段反組譯得到的，沒有執行它。
 
-推論（官網沒寫）：使用者安裝的 app 的原生程式碼只能直譯；zygote 的 fork 不接 exec，代表每個 Android 程序有自己的位址視窗；3 秒開機代表翻譯後的程式碼大概直接存取記憶體，不經軟體 MMU。
+- 一個 469 MB 的 Mach-O：`__text` 401 MB（翻譯後的程式碼加 runtime 與圖形堆疊），`__DATA_CONST,__neo_aot` 61 MB 是翻譯的對照資料；系統映像是 1.1 GB 的 EROFS。沒有 increased-memory-limit 或 extended-virtual-addressing。
+- 翻譯 247 個 guest 模組、2866 個單元（以模組內的位移分段）：除了 libart、libhwui、linker、libc、surfaceflinger、ANGLE、它自己的 guest Vulkan 驅動，還有 ART 預先編譯的 oat：boot image（`boot`、`boot_framework` 是最大的兩塊）、system_server（`services`）、SystemUI。dex2oat 本身也翻譯了。
+- 程式碼品質：guest 暫存器直接放在 host 暫存器；**每次記憶體存取仍查軟體 TLB**，內嵌約 9 道指令（頁號低 12 位元索引 4096 筆、4 KiB 頁、去掉 top byte、比對後加上 host 偏移，沒中跳到慢速路徑）；位置無關：PC 相關的值是堆疊上存的模組基底加常數；一個暫存器累計執行的指令數。
+- 沒翻譯到的程式碼（使用者安裝的 app、裝置上 dex2oat 產生的 oat）由直譯器執行（`neo::isa` 解碼、逐字執行）。
+- runtime `neo` 自己實作 Linux 介面：程序、訊號、futex、epoll、inotify、unix／inet socket、EROFS、檔案鎖；記憶體全在軟體頁表裡，fork 是複製頁表加 copy-on-write，所以 zygote 不需要 host 的位址視窗。模組靠檔案對應的映射認出來，再比對程式碼內容。
+- 圖形：guest 的 ANGLE（GLES 轉 Vulkan）加 gfxstream 協定的 Vulkan 驅動，host 端是 gfxstream 的 renderer（只有 Vulkan）轉 MoltenVK。rootfs 不帶 SELinux 標籤。
+
+結論：它走的是下面的 A，快在「整個系統（含 oat）都翻譯」與「沒有 guest kernel」，不是直接存取記憶體。
 
 ## 兩條路
 
@@ -24,7 +31,7 @@
 | 前提 | 現在的 UML 與 gadget runtime 就能做 | host 頁是 16 KiB：guest 也要 16 KiB 頁（Kernarium 曾有 16 KiB 設定檔，G281 拿掉），或 4 KiB 對不齊的映射退回軟體 MMU；同時有多個 vCPU 跑不同程序，每個位址空間要有自己的視窗，iOS 的位址空間（extended virtual addressing）放得下幾個要量 |
 | 時機 | 1.0 | 和自有 kernel 一起設計 |
 
-兩條路共用：離線翻譯器、翻譯包的格式、執行時的查找、與 gadget 的交接。所以先做 A，B 換掉的是記憶體存取的 lowering 與缺頁處理。
+兩條路共用：離線翻譯器、翻譯包的格式、執行時的查找、與 gadget 的交接。所以先做 A，B 換掉的是記憶體存取的 lowering 與缺頁處理。Twoyi 證明 A 加上整個系統的翻譯就夠讓 Android 流暢，B 只在量測顯示 TLB 是瓶頸時才值得做。
 
 ## A 的設計
 
@@ -32,11 +39,11 @@
 
 - 從 JIT 的編譯器出發（`darwin/cpu/arm64/jit/`）。它的共用翻譯層已經是「以 guest 指令字為身分、可重定位的模板」，但以 guest PC 為 key、程式碼裡有 PC 的常數；guest 的 ASLR 每次開機都會移動映像。AoT 要一個與位置無關的模式：PC 相關的值（分支目標、BL 的返回位址、ADR／ADRP、literal）由區塊入口的 PC 暫存器加上常數算出。
 - 輸出組合語言或物件檔，Mac 的 linker 連成翻譯包（framework），一起簽章。呼叫 runtime 的 helper 經由符號重定位；鏈結用資料裡的表（`ldr`＋`br`），程式碼本身不改。
-- 範圍：先翻譯熱點，再看覆蓋率決定是否整個 `.text`。熱點清單來自 guest sampler（`DARWIN_UML_GUEST_SAMPLES`）在 Mac 上跑的典型操作：開機、桌面、設定、捲動、WebView、DuckDuckGo。
+- 範圍：系統映像裡的 ELF 與 ART 的 oat（boot image、system_server、SystemUI 與預載 app 的 `speed` 編譯結果）。先依 guest sampler（`DARWIN_UML_GUEST_SAMPLES`）在 Mac 上跑的典型操作（開機、桌面、設定、捲動、WebView、DuckDuckGo）排順序，最後目標是整個 `.text`，像 Twoyi 一樣。
 
 ### 執行
 
-- 查找以內容為準：一個 guest 實體頁第一次被執行時算雜湊，對到翻譯包的頁表就記下來，區塊再以指令字逐一驗證（和共用翻譯層一樣，不會過期）。同一份函式庫在每個程序裡是同一個實體頁，所以每頁只查一次。
+- 查找以內容為準：一個 guest 實體頁第一次被執行時算雜湊，對到翻譯包的頁表就記下來，區塊再以指令字逐一驗證（和共用翻譯層一樣，不會過期）。同一份函式庫在每個程序裡是同一個實體頁，所以每頁只查一次。若 guest kernel 能告訴 host 一段映射對應哪個檔案（自有 kernel 一定能），改用模組身分加位移，就不用雜湊。
 - gadget 的 executor 在查區塊時先問 AoT 層；命中就以 CpuState 交接、跑原生區塊，回到 executor 的事件與 JIT 相同；沒命中照舊建 gadget 串流。兩個引擎在區塊邊界交接，語意要與 A64 指令語料一致（現在兩個引擎都已經各自對齊它）。
 - 使用者安裝的 app 不在翻譯包裡，照舊走 gadget。
 
