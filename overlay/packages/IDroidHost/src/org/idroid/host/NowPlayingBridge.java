@@ -31,12 +31,18 @@ import java.util.List;
  */
 final class NowPlayingBridge {
     private static final int ART_PIXELS = 512;
+    /** How often, a second apart, a refused start is tried again. */
+    private static final int START_RETRIES = 30;
     private static NowPlayingBridge sInstance;
 
     private final Context mContext;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private final ComponentName mListener;
     private MediaSessionManager mManager;
+    /** Whether a host that shows Now Playing connected. */
+    private boolean mWanted;
+    private int mRetries;
+    private final Runnable mStart = this::start;
     private MediaController mController;
     /** The id of the artwork the host has, 0 for none. */
     private int mArtSent;
@@ -68,7 +74,22 @@ final class NowPlayingBridge {
     static synchronized void hostConnected(Context context) {
         if (sInstance == null) sInstance = new NowPlayingBridge(context.getApplicationContext());
         NowPlayingBridge bridge = sInstance;
-        bridge.mHandler.post(bridge::start);
+        bridge.mHandler.post(() -> {
+            bridge.mWanted = true;
+            bridge.mRetries = 0;
+            bridge.start();
+        });
+    }
+
+    /**
+     * NotificationBridge became a connected listener: the sessions it lists
+     * may have been refused until now, as just after it granted itself access.
+     */
+    static synchronized void listenerConnected() {
+        NowPlayingBridge bridge = sInstance;
+        if (bridge != null) bridge.mHandler.post(() -> {
+            if (bridge.mWanted && bridge.mManager == null) bridge.start();
+        });
     }
 
     /** A control the person used on the device. */
@@ -78,12 +99,19 @@ final class NowPlayingBridge {
     }
 
     private void start() {
+        mHandler.removeCallbacks(mStart);
         mArtSent = 0;
         if (mManager == null) {
             try {
                 MediaSessionManager manager = mContext.getSystemService(MediaSessionManager.class);
                 manager.addOnActiveSessionsChangedListener(mSessions, mListener, mHandler);
                 mManager = manager;
+            } catch (SecurityException e) {
+                // Listener access granted a moment ago reaches the session
+                // service later.
+                if (mRetries++ < START_RETRIES) mHandler.postDelayed(mStart, 1000);
+                else Log.w(HostLink.TAG, "nowplaying: " + e);
+                return;
             } catch (RuntimeException e) {
                 Log.w(HostLink.TAG, "nowplaying: " + e);
                 return;

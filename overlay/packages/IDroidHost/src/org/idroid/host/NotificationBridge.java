@@ -40,6 +40,7 @@ public final class NotificationBridge extends NotificationListenerService {
     public void onListenerConnected() {
         sConnected = this;
         repost();
+        NowPlayingBridge.listenerConnected();
     }
 
     @Override
