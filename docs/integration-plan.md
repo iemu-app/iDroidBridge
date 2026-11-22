@@ -140,7 +140,7 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 | 量測：Settings 捲動的 guest 程式碼分佈 | ✅ | RenderThread 每幀約 5.8 ms：Skia 63%、Mesa GL 16%、libc 8%；Java 很少，全面改 `speed` 編譯不是重點 |
 | hwui 改用 Vulkan（skiavk） | ✅ Mac／🟡 iOS | 每幀 CPU 少 19%，p95 16 → 10 ms，冷啟動不變慢；各 app、通知欄、照片選擇器、WebView 畫面與 GL 相同；每個繪圖程序 Skia GPU 暫存多約 10 MB（Venus 配在 host），host 用量多約 50 MB、guest 少約 22 MB。自 r3 起為預設 |
 | 記憶體配置器（scudo 與 jemalloc） | ⚪ | 占 RenderThread 約 4% |
-| host 層級 AoT：libhwui、libc、Mesa 預先翻譯並打包進 app | 🟡 1.1 | 設計見 `aot.md`；階段 0（覆蓋率）✅、階段 1（JIT 的位置無關模式）✅ Mac、階段 2（翻譯包）✅ Mac：200 萬個區塊、1.4 GB、命中 99% 以上，JIT 與 gadget 配翻譯包都能開機，但 gadget＋翻譯包不比 gadget 快（開機多半約 80 秒對 19 秒，捲動 jank 14–16% 對 1%），1.0 不帶；iOS 的打包與嵌入已完成、預設不打包；1.1 先降低翻譯包 executor 每個區塊的成本 |
+| host 層級 AoT：libhwui、libc、Mesa 預先翻譯並打包進 app | 🟡 1.1 | 設計見 `aot.md`；階段 0（覆蓋率）✅、階段 1（JIT 的位置無關模式）✅ Mac、階段 2（翻譯包）✅ Mac：200 萬個區塊、1.4 GB、命中 99% 以上，JIT 與 gadget 配翻譯包都能開機，但 gadget＋翻譯包不比 gadget 快（開機 20–31 秒對 17–18 秒，捲動 jank 8–11% 對 1% 以下），1.0 不帶；iOS 的打包與嵌入已完成、預設不打包；1.1 先降低翻譯包 executor 每個區塊的成本 |
 | dex2oat 移到 iOS 端 | ⚪ | 加快大型 app 安裝 |
 | 平台函式庫原生執行（LFI 式） | ⚪ | 研究項目 |
 
