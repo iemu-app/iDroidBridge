@@ -3,7 +3,9 @@ package org.idroid.host;
 
 import android.app.ActivityOptions;
 import android.app.Notification;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -26,7 +28,9 @@ import java.io.ByteArrayOutputStream;
  * it; the person opening one on the device opens it here, and clearing it
  * there clears it here. Ongoing and foreground-service notifications and
  * group summaries stay Android's own. The framework grants this listener
- * access at boot (config_defaultListenerAccessPackages).
+ * access as it first sets notifications up (config_defaultListenerAccessPackages);
+ * data older than the listener has none, so it grants itself as the host
+ * connects.
  */
 public final class NotificationBridge extends NotificationListenerService {
     private static final int ICON_PIXELS = 96;
@@ -41,6 +45,16 @@ public final class NotificationBridge extends NotificationListenerService {
     @Override
     public void onListenerDisconnected() {
         sConnected = null;
+    }
+
+    /** Grants this listener its access where the framework's default did not. */
+    static void ensureAccess(Context context) {
+        ComponentName listener = new ComponentName(context, NotificationBridge.class);
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (!manager.isNotificationListenerAccessGranted(listener)) {
+            manager.setNotificationListenerAccessGranted(listener, true, false);
+            Log.i(HostLink.TAG, "notifications: listener access granted");
+        }
     }
 
     /** The host connected: it hears every notification Android shows. */

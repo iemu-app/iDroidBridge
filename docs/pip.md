@@ -57,10 +57,10 @@ App releaseOutputBuffer → SurfaceFlinger latch → drm_hwcomposer：NV12 沒�
 
 | 階段 | 內容 | 測試 |
 |---|---|---|
-| 1 影子辨識 | composer 依 slot 取 usage 與 resource id，送 v2 紀錄但標成 shadow；host 記 backing 位址、建 `VideoPictureIndex`，記錄命中率 | index 與 v2 解析的單元測試；Mac 啟動器。先確認 Simulator 有沒有 VideoToolbox 硬解（沒有就不會建影片裝置） |
-| 2 前景 host 影片圖層 | `kHostVideo`、release fence、runtime API 35、Andarium 的 AVSampleBufferDisplayLayer 區域、觸控路由 | Mac 與 Simulator 看正確性（CPU 路徑也帶圖層清單）；實機看順暢度與 transaction 成本 |
-| 3 Media | IDroidHost `media` 服務、子母畫面 delegate、Now Playing | Simulator |
-| 4 背景子母畫面 | 背景音訊模式、`PauseController` 分支、guest 只有影片模式（composer、hwui 開關、v4l2 跳過 flush）、host 停泊閘門與 fence context | 閘門邏輯可在 Mac 強制觸發；iOS 收回 GPU 只能在實機測 |
+| 1 影子辨識 ✅ Mac | composer 依 slot 取 usage 與 resource id，送 v2 紀錄但標成 shadow；host 記 backing 位址、建 `VideoPictureIndex`，記錄命中率 | index 與 v2 解析的單元測試；Mac 啟動器。先確認 Simulator 有沒有 VideoToolbox 硬解（沒有就不會建影片裝置） |
+| 2 前景 host 影片圖層 ✅ Mac | `kHostVideo`、release fence、runtime API 35、Andarium 的 AVSampleBufferDisplayLayer 區域、觸控路由 | Mac 與 Simulator 看正確性（CPU 路徑也帶圖層清單）；實機看順暢度與 transaction 成本 |
+| 3 Media ✅ Mac | IDroidHost `media` 服務、子母畫面 delegate、Now Playing | Simulator |
+| 4 背景子母畫面 ✅ Mac | 背景音訊模式、`PauseController` 分支、guest 只有影片模式（composer、hwui 開關、v4l2 跳過 flush）、host 停泊閘門與 fence context | 閘門邏輯可在 Mac 強制觸發；iOS 收回 GPU 只能在實機測 |
 | 5 優化 | 延遲複製（需要時才從 index 補到 guest）、P010 PQ／HLG 直接送顯示層、顯示時間對應 | 實機 |
 
 ### 階段 1 guest 送什麼（Kernarium route p0017）
@@ -94,6 +94,20 @@ DeviceChecker 的「影片播放」（H.264 1280x720 到 SurfaceView，6 秒，1
 ## 階段 2 結果（r36，Mac 上的 Andarium，2026-11-22）
 
 DeviceChecker 的「影片播放」：composer 讀到 capset 版本 3，SurfaceView 的影片圖層是 DEVICE 合成且清掉 client target，188／188 幀顯示。Andarium 的影片 view 位置與 guest 的 SurfaceView 一致（1330×748，16:9），讀回它正在顯示的 CVPixelBuffer（1280×720），中央 Y=92，就是範例的藍色。舊的 composer（r35）配新的 host 照樣送影子紀錄，播放不受影響。
+
+## 階段 3 結果（r39，Mac 上的 Andarium，2026-11-22）
+
+測試播放器（`org.idroid.nowtest`，記下收到的每個控制）播放時，Andarium 的正在播放顯示它的標題、演出者、長度與封面；從 iOS 送的暫停、跳到 42 秒、播放、下一首、停止都經由 media session 回到播放器，再以新狀態回報（`NowPlayingGuestTests`）。IDroidHost 要有通知監聽權限才拿得到 active session：`config_defaultListenerAccessPackages` 只在通知設定第一次建立時套用，所以全新的資料會有，早於 NotificationBridge 的舊資料沒有。
+
+## 階段 4 結果（r39，Mac 上的 Andarium，2026-11-22）
+
+Mac 不會收回 GPU，所以測試直接呼叫 `PauseController` 的背景邊（先 hold 顯示、300 毫秒後 hold GPU）與前景邊，DeviceChecker 播範例影片（`HeldDisplayTests`）：
+
+- runtime 連上 composer 的 5560 後約 60–70 毫秒 composer 進入 hold，放開後約 60–80 毫秒恢復；guest 的 app 停止繪圖（`sys.idroid.drawing` 0，放開後 1）。
+- hold 期間 DeviceChecker 播完 6 秒，每一幀都顯示，約 24–25 fps（GPU 沒 hold 時 31 fps）；iOS 的影片 view 跟著 composer 的串流更新（3 秒內 15 張不同的畫面）。
+- 找到並修好的：r38 的 runtime 包還連到 vibrator 的 5559（埠號改成 5560 之後沒重新打包）；activity manager 把「重讀屬性」轉給每個程序時，system_server 自己的 `ApplicationThread` 在同一個程序裡被呼叫，看到的是 IDroidHost 而拒絕，例外結束了迴圈，排在後面的程序收不到開關（route p0007 改成以 system 身分轉發）；hold 時 composer 立刻歸還 buffer，解碼器跑得更前面，composer 指名的畫面已經放掉影像（每個 stream 最新 16 張保留影像，直到顯示越過它）。
+- 已知限制：hold 期間解碼器停止（stop）要釋放 buffer，會等 GPU 放開才完成，所以影片結束或切換時，下一段要等回到前景；`vendor.idroid.display_held` 只有解碼器讀得到，測試看 composer 的 log。
+- iOS 實際收回 GPU 之後的行為只能在實機看 DeviceChecker「子母畫面」。
 
 ## 風險與不可行的條件
 

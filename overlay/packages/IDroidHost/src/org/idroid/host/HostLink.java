@@ -274,6 +274,8 @@ final class HostLink {
                     mHostCapabilities = Collections.unmodifiableSet(offered);
                     // A new host knows nothing of the location the providers want.
                     if (offered.contains("location")) LocationBridge.get().requestChanged();
+                    if (offered.contains("notifications") || offered.contains("nowplaying"))
+                        runQuietly("notifications", () -> NotificationBridge.ensureAccess(mContext));
                     if (offered.contains("notifications")) NotificationBridge.hostConnected();
                     if (offered.contains("share.receive")) mShares.hostConnected();
                     if (offered.contains("webview")) WebViewRelay.hostConnected(this);
