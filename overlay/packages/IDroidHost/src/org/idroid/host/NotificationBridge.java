@@ -4,6 +4,7 @@ package org.idroid.host;
 import android.app.ActivityOptions;
 import android.app.Notification;
 import android.app.PendingIntent;
+import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -72,7 +73,7 @@ public final class NotificationBridge extends NotificationListenerService {
         if (title == null && text == null) return;
         try {
             JSONObject header = Frame.header("notification.post").put("key", sbn.getKey())
-                    .put("package", sbn.getPackageName()).put("app", label(sbn.getPackageName()))
+                    .put("package", sbn.getPackageName()).put("app", label(this, sbn.getPackageName()))
                     .put("title", title == null ? "" : title.toString())
                     .put("text", text == null ? "" : text.toString())
                     .put("when", notification.when);
@@ -122,8 +123,9 @@ public final class NotificationBridge extends NotificationListenerService {
         }
     }
 
-    private String label(String packageName) {
-        PackageManager manager = getPackageManager();
+    /** The application's label, or its package name when it has none. */
+    static String label(Context context, String packageName) {
+        PackageManager manager = context.getPackageManager();
         try {
             ApplicationInfo info = manager.getApplicationInfo(packageName, 0);
             return manager.getApplicationLabel(info).toString();

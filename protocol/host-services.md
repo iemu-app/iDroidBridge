@@ -226,6 +226,17 @@ host 第一次需要定位時（而且在前景）才向使用者要「使用 Ap
 | `notification.open` | host → guest | `key` | 使用者在裝置上點開：guest 送出它的 content intent |
 | `notification.dismiss` | host → guest | `key` | 使用者在裝置上清除：guest 也清除 |
 
+### 正在播放（`nowplaying`，版本 1）
+
+`org.idroid.host` 的 `NowPlayingBridge` 經通知監聽器取得 Android 的 active media sessions，選第一個在播放（或緩衝）的 session，沒有就選第一個暫停的。它顯示在裝置的「正在播放」（控制中心、鎖定畫面、配件），也是子母畫面顯示與控制的對象。
+
+| `t` | 方向 | 欄位 | 意義 |
+|---|---|---|---|
+| `nowplaying` | guest → host | `state`（`playing`、`paused`、`buffering`、`stopped`，沒有 session 時 `none`，其他欄位省略）、`package`、`app`、`title`、`artist`、`album`、`duration`（毫秒，0 是不知道）、`position`（送出當下的毫秒數）、`speed`、`actions`（`play`、`pause`、`toggle`、`seek`、`next`、`previous`、`stop`）、`art`（封面 id，0 是沒有）；body 是封面 PNG（最長邊 512） | 選中的 session 換了、狀態或 metadata 變了就送。封面只在 id 改變時放進 body，同一個 id 沿用 host 手上那張。host 連上時重送 |
+| `nowplaying.command` | host → guest | `action`（同上，`seek` 另帶 `position` 毫秒） | 使用者在裝置上按的控制，交給 session 的 transport controls |
+
+host 依播放中的速度從 `position` 推算目前位置。
+
 ### 網路狀態（`network.state`，host → guest）
 
 ```json

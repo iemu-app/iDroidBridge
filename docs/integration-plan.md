@@ -93,7 +93,7 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 | 定位 | ✅ Mac／Simulator | IDroidHost 擔任 GPS 與 network 兩個 provider，Andarium 以 CLLocationManager 回報；權限詢問待實機 |
 | 影音編解碼（MediaCodec） | 🟡 視訊／✅ 音訊（Mac、Simulator） | H.264、HEVC 由 Kernarium 的 Codec2 V4L2 → virtio-video → VideoToolbox；AAC 由 Kernarium 的 vendor Codec2 store 經 vsock 5558 交給 AudioToolbox（LC、HE、ELD 解碼，LC／HE 編碼，raw 與 ADTS）。映像不再含 FDK AAC、xHE-AAC、IAMF 與 H.264／HEVC 軟體編解碼器，藍牙 A2DP 不提供 AAC（Simulator 沒有 virtio-video，因此沒有 H.264／HEVC） |
 | ClearKey 播放（MediaDrm → MediaCrypto → MediaCodec） | ✅ Mac／🟡 iOS | 以 CENC 加密的 H.264 測試影片驗證：正確金鑰 60 個樣本全部解密並經硬體解碼器出正確畫面，錯誤金鑰解碼失敗。Simulator 沒有 H.264 解碼器，iOS 待實機 |
-| 全螢幕影片的 iOS 子母畫面 | 🟡 | 採方案 B（`docs/pip.md`）：composer 認出硬解的影片圖層交給 iOS 直接顯示（前景省 GPU 合成），背景時 guest 進入「只有影片」模式、hwui 停止繪圖、host GPU 閘門停泊，子母畫面用解碼器的畫面；5 個階段；階段 1（影子辨識）✅ Mac：98.9% 的影片圖層對到解碼畫面；階段 2（前景由 iOS 顯示影片圖層）🟡 host、runtime API 35、Andarium 與 composer route 完成，單元測試過，舊 composer 配新 host 在 Mac 上 188／188 幀，待 r36 在 Mac 驗證畫面；實機看 DeviceChecker「iOS 顯示的影片」 |
+| 全螢幕影片的 iOS 子母畫面 | 🟡 | 採方案 B（`docs/pip.md`）：composer 認出硬解的影片圖層交給 iOS 直接顯示（前景省 GPU 合成），背景時 guest 進入「只有影片」模式、hwui 停止繪圖、host GPU 閘門停泊，子母畫面用解碼器的畫面；5 個階段；階段 1（影子辨識）✅ Mac：98.9% 的影片圖層對到解碼畫面；階段 2（前景由 iOS 顯示影片圖層）✅ Mac（r36）：iOS 的影片 view 顯示解碼器的畫面，位置與 SurfaceView 一致；實機看 DeviceChecker「iOS 顯示的影片」；階段 3（正在播放）🟡 host 完成，guest 在 r37 |
 | 通知 | ✅ Mac／🟡 iOS | 本機通知交給 UNUserNotificationCenter（前景也顯示），點通知打開 app；推播需要伺服器把 FCM 轉成 APNs |
 | 震動 | ✅ Mac／🟡 iOS | vendor Vibrator HAL（範例 vibrator 加上 host 轉送）經 vsock 5559 交給 Andarium，Core Haptics 播放時長、強度與 6 種預設效果；沒有 Taptic Engine 的裝置不連線 |
 | 背景執行 | ⚪ | Andarium 在背景時 iOS 會暫停 guest；背景音訊與 Now Playing |
@@ -160,7 +160,7 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 | release 出處記錄本倉庫的版本 | ✅ | `/product/etc/idroid/revision.txt` 記錄本倉庫的 commit（GPL 對應原始碼：Kernarium fork、本倉庫、LineageOS 版本釘選、kernel） |
 | 精簡預裝 app | ✅ | 桌面只剩「檔案」與「設定」；Kernarium 的建置檢查與 target-files 驗證器拒絕移除的套件再出現 |
 | 建置設定（menuconfig） | ✅ | `tools/menuconfig.sh`（Linux kernel 的 menuconfig）選 Root（不選或 KernelSU：只有 kernel／加預載 manager）、Play 服務（不選或 microG）、預載 app（DuckDuckGo、DeviceChecker，可複選）；`config/options.toml` 記每個選項放進映像的東西（overlay 目錄、priv／一般 app、kernel 設定行），預載 app 全部 `speed` AoT 編譯；kernel artifact 的設定與 root 選擇不符時建置停止（`docs/build-config.md`） |
-| DeviceChecker | 🟡 | 實機檢測 app：系統資訊、CPU／記憶體／儲存效能、GPU、UI 流暢度、H.264／HEVC 解碼與編碼、AAC、ClearKey、喇叭、麥克風、相機、感測器、定位、震動、通知、網路、WebView、iOS 顯示的影片（人工判斷正放與轉向）；可全部依序或單項執行，報告存到 Download 並可分享、複製、開 issue |
+| DeviceChecker | 🟡 | 實機檢測 app：系統資訊、CPU／記憶體／儲存效能、GPU、UI 流暢度、H.264／HEVC 解碼與編碼、AAC、ClearKey、喇叭、麥克風、相機、感測器、定位、震動、通知、正在播放（從 iOS 控制中心暫停、播放）、網路、WebView、iOS 顯示的影片（人工判斷正放與轉向）；可全部依序或單項執行，報告存到 Download 並可分享、複製、開 issue |
 | DuckDuckGo 預載 | ✅ Simulator | 官方 GitHub release 5.304.0（只有 v3 簽章、函式庫壓縮）：APK 原封不動放 `/product/app/DuckDuckGo`，arm64 函式庫由建置取出放在旁邊的 `lib/arm64` 並設成 0755（它啟動時執行 `libcrashpad_handler.so`，不能執行就整個 app 結束）；`speed` AoT。r28：走完新手引導、搜尋結果由 WKWebView 正常顯示。它的追蹤器封鎖靠 `shouldInterceptRequest` 攔子資源（WKWebView 攔不到 http(s) 子資源），隱私腳本與自動填入要 `DOCUMENT_START_SCRIPT`／`WEB_MESSAGE_LISTENER`（尚未實作，它會先檢查、不支援就略過），所以目前是「能瀏覽、隱私功能不作用」 |
 | 開機設定精靈 | ✅ Simulator | 拿掉 LineageOS Setup Wizard，改用 AOSP Provision（無畫面）：語言、深色模式、字級、24 小時制由 iOS 的 `config` 帶入，時區由 kernel command line。r25 全新 guest：第一次開機直接到桌面，語言 zh-Hant-TW、12 小時制、淺色都跟 iOS 一致 |
 | 品牌 | ✅ Simulator | app 名稱「iDroid Emu」（主畫面、權限說明、所有提到 app 的訊息；console 前綴與 bundle、執行檔名稱不變）；guest 的品牌、製造商 iDroid、型號 iDroid Emu（指紋開頭 `iDroid/lineage_andarium/andarium`）。圖示與 bundle ID 沿用 |

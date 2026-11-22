@@ -51,7 +51,7 @@ final class HostLink {
     static final String TAG = "IDroidHost";
     static final int PORT = 5557;
     static final int VERSION = 1;
-    private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "share.receive", "config", "share", "sharesheet", "ime", "open", "media", "photos", "camera", "webview"};
+    private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "share.receive", "config", "share", "sharesheet", "ime", "open", "media", "photos", "camera", "webview", "nowplaying"};
 
     private static HostLink sInstance;
 
@@ -283,6 +283,8 @@ final class HostLink {
                                 () -> HostKeyboard.selectOnce(mContext));
                         if (offered.contains("photos")) runQuietly("photos",
                                 () -> PhotosProvider.libraryChanged(mContext));
+                        if (offered.contains("nowplaying")) runQuietly("nowplaying",
+                                () -> NowPlayingBridge.hostConnected(mContext));
                     });
                     break;
                 }
@@ -319,6 +321,9 @@ final class HostLink {
                     break;
                 case "photos.changed":
                     PhotosProvider.libraryChanged(mContext);
+                    break;
+                case "nowplaying.command":
+                    NowPlayingBridge.command(frame.header);
                     break;
                 case "media.scan":
                     MediaBridge.scan(mContext, frame.header.optJSONArray("paths"));

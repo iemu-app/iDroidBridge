@@ -83,6 +83,10 @@ DeviceChecker 的「影片播放」（H.264 1280x720 到 SurfaceView，6 秒，1
 - Andarium：每個影片圖層一個 `GuestVideoView`：AVSampleBufferDisplayLayer 放在裁切用的外框裡，用 frame 對準來源裁切（以 buffer 的 clean aperture 為準），先翻轉再旋轉 90°，每張新畫面以「立即顯示」送進去；和區域一起依 z 排在 Metal 畫面下方，觸控仍歸 guest。
 - release fence：host 顯示的是解碼器自己的 CVPixelBuffer，不是 guest 的 buffer，所以影片 buffer 下一幀就能交還，不需要等 host。
 
+## 階段 2 結果（r36，Mac 上的 Andarium，2026-11-22）
+
+DeviceChecker 的「影片播放」：composer 讀到 capset 版本 3，SurfaceView 的影片圖層是 DEVICE 合成且清掉 client target，188／188 幀顯示。Andarium 的影片 view 位置與 guest 的 SurfaceView 一致（1330×748，16:9），讀回它正在顯示的 CVPixelBuffer（1280×720），中央 Y=92，就是範例的藍色。舊的 composer（r35）配新的 host 照樣送影子紀錄，播放不受影響。
+
 ## 風險與不可行的條件
 
 - 停泊／重播的順序：背景時建立、又被允許執行的請求若依賴被停泊的請求，順序會錯。
