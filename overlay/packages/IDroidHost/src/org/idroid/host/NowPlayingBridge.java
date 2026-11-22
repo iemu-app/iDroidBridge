@@ -83,7 +83,7 @@ final class NowPlayingBridge {
 
     /**
      * NotificationBridge became a connected listener: the sessions it lists
-     * may have been refused until now, as just after it granted itself access.
+     * may have been refused until now, while it had no access.
      */
     static synchronized void listenerConnected() {
         NowPlayingBridge bridge = sInstance;
@@ -107,8 +107,10 @@ final class NowPlayingBridge {
                 manager.addOnActiveSessionsChangedListener(mSessions, mListener, mHandler);
                 mManager = manager;
             } catch (SecurityException e) {
-                // Listener access granted a moment ago reaches the session
-                // service later.
+                // The session service refuses a listener without access, as
+                // when the person turned it off; it is tried again a while,
+                // and whenever the listener connects, as it does once it has
+                // access again.
                 if (mRetries++ < START_RETRIES) mHandler.postDelayed(mStart, 1000);
                 else Log.w(HostLink.TAG, "nowplaying: " + e);
                 return;

@@ -48,7 +48,11 @@ public final class NotificationBridge extends NotificationListenerService {
         sConnected = null;
     }
 
-    /** Grants this listener its access where the framework's default did not. */
+    /**
+     * Grants this listener its access where the framework's default did not.
+     * It is no choice of the person's, so the framework keeps one the person
+     * made: access they turned off stays off.
+     */
     static void ensureAccess(Context context) {
         ComponentName listener = new ComponentName(context, NotificationBridge.class);
         NotificationManager manager = context.getSystemService(NotificationManager.class);
