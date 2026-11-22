@@ -23,7 +23,7 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 | Google 服務 | microG |
 | 映像 | 精簡預裝 app；release 記錄本倉庫的版本（GPL 對應原始碼） |
 | 產品 | 品牌：app 名稱、圖示、bundle ID |
-| 效能 | host 層級 AoT：系統映像裡的熱門原生程式碼（libhwui、libc、Mesa 等）在 Mac 上預先翻譯成 iOS 原生碼，簽進 app，執行時取代 gadget（設計見 `aot.md`） |
+| 效能 | host 層級 AoT：系統映像裡的熱門原生程式碼（libhwui、libc、Mesa 等）在 Mac 上預先翻譯成 iOS 原生碼，簽進 app，執行時取代 gadget（設計見 `aot.md`）。階段 2 量到它在 Mac 上不比 gadget 快，所以 1.0 不帶翻譯包，建議改到 1.1（待確認） |
 | 驗證 | app 寫入自己的 `Android/data`、`Android/obb`（✅ Simulator：r34，`/sdcard` 與 `/data` 都是 darwinfs，檔案出現在「檔案」app，擁有者與 SELinux 標籤以 xattr 保存）；實機測試 |
 
 不做：
@@ -93,7 +93,7 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 | 定位 | ✅ Mac／Simulator | IDroidHost 擔任 GPS 與 network 兩個 provider，Andarium 以 CLLocationManager 回報；權限詢問待實機 |
 | 影音編解碼（MediaCodec） | 🟡 視訊／✅ 音訊（Mac、Simulator） | H.264、HEVC 由 Kernarium 的 Codec2 V4L2 → virtio-video → VideoToolbox；AAC 由 Kernarium 的 vendor Codec2 store 經 vsock 5558 交給 AudioToolbox（LC、HE、ELD 解碼，LC／HE 編碼，raw 與 ADTS）。映像不再含 FDK AAC、xHE-AAC、IAMF 與 H.264／HEVC 軟體編解碼器，藍牙 A2DP 不提供 AAC（Simulator 沒有 virtio-video，因此沒有 H.264／HEVC） |
 | ClearKey 播放（MediaDrm → MediaCrypto → MediaCodec） | ✅ Mac／🟡 iOS | 以 CENC 加密的 H.264 測試影片驗證：正確金鑰 60 個樣本全部解密並經硬體解碼器出正確畫面，錯誤金鑰解碼失敗。Simulator 沒有 H.264 解碼器，iOS 待實機 |
-| 全螢幕影片的 iOS 子母畫面 | 🟡 | 採方案 B（`docs/pip.md`）：composer 認出硬解的影片圖層交給 iOS 直接顯示（前景省 GPU 合成），背景時 guest 進入「只有影片」模式、hwui 停止繪圖、host GPU 閘門停泊，子母畫面用解碼器的畫面；5 個階段；階段 1（影子辨識）✅ Mac：98.9% 的影片圖層對到解碼畫面；階段 2（前景由 iOS 顯示影片圖層）✅ Mac（r36）：iOS 的影片 view 顯示解碼器的畫面，位置與 SurfaceView 一致；實機看 DeviceChecker「iOS 顯示的影片」；階段 3（正在播放）🟡 host 完成，guest 在 r37；階段 4（背景子母畫面）🟡 host、composer、解碼器、hwui 開關與 IDroidHost 完成，待 r38 在 Mac 強制走 hold 路徑；iOS 收回 GPU 只能實機看 DeviceChecker「子母畫面」 |
+| 全螢幕影片的 iOS 子母畫面 | ✅ Mac | 採方案 B（`docs/pip.md`）：composer 認出硬解的影片圖層交給 iOS 直接顯示（前景省 GPU 合成），背景時 guest 進入「只有影片」模式、hwui 停止繪圖、host GPU 閘門停泊，子母畫面用解碼器的畫面；5 個階段；階段 1（影子辨識）✅ Mac：98.9% 的影片圖層對到解碼畫面；階段 2（前景由 iOS 顯示影片圖層）✅ Mac（r36）：iOS 的影片 view 顯示解碼器的畫面，位置與 SurfaceView 一致；實機看 DeviceChecker「iOS 顯示的影片」；階段 3（正在播放）✅ Mac（r39；r40 起 IDroidHost 自己取得通知監聽權限，沒有權限的舊資料也能用；r41 起重新取得權限後會再註冊）；階段 4（背景子母畫面）✅ Mac（r39，強制走 hold 路徑：hold 期間影片約 24–25 fps、每一幀都顯示）；iOS 收回 GPU 之後的行為只能實機看 DeviceChecker「子母畫面」 |
 | 通知 | ✅ Mac／🟡 iOS | 本機通知交給 UNUserNotificationCenter（前景也顯示），點通知打開 app；推播需要伺服器把 FCM 轉成 APNs |
 | 震動 | ✅ Mac／🟡 iOS | vendor Vibrator HAL（範例 vibrator 加上 host 轉送）經 vsock 5559 交給 Andarium，Core Haptics 播放時長、強度與 6 種預設效果；沒有 Taptic Engine 的裝置不連線 |
 | 背景執行 | ⚪ | Andarium 在背景時 iOS 會暫停 guest；背景音訊與 Now Playing |
@@ -140,7 +140,7 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 | 量測：Settings 捲動的 guest 程式碼分佈 | ✅ | RenderThread 每幀約 5.8 ms：Skia 63%、Mesa GL 16%、libc 8%；Java 很少，全面改 `speed` 編譯不是重點 |
 | hwui 改用 Vulkan（skiavk） | ✅ Mac／🟡 iOS | 每幀 CPU 少 19%，p95 16 → 10 ms，冷啟動不變慢；各 app、通知欄、照片選擇器、WebView 畫面與 GL 相同；每個繪圖程序 Skia GPU 暫存多約 10 MB（Venus 配在 host），host 用量多約 50 MB、guest 少約 22 MB。自 r3 起為預設 |
 | 記憶體配置器（scudo 與 jemalloc） | ⚪ | 占 RenderThread 約 4% |
-| host 層級 AoT：libhwui、libc、Mesa 預先翻譯並打包進 app | 🟡 | 上限約 1.5 倍；設計見 `aot.md`；階段 0（覆蓋率）✅、階段 1（JIT 的位置無關模式）✅ Mac，穩態成本在量測雜訊內；接著是階段 2 翻譯包 |
+| host 層級 AoT：libhwui、libc、Mesa 預先翻譯並打包進 app | 🟡 1.1 | 設計見 `aot.md`；階段 0（覆蓋率）✅、階段 1（JIT 的位置無關模式）✅ Mac、階段 2（翻譯包）✅ Mac：200 萬個區塊、1.4 GB、命中 99% 以上，JIT 與 gadget 配翻譯包都能開機，但 gadget＋翻譯包不比 gadget 快（開機多半約 80 秒對 19 秒，捲動 jank 14–16% 對 1%），1.0 不帶；iOS 的打包與嵌入已完成、預設不打包；1.1 先降低翻譯包 executor 每個區塊的成本 |
 | dex2oat 移到 iOS 端 | ⚪ | 加快大型 app 安裝 |
 | 平台函式庫原生執行（LFI 式） | ⚪ | 研究項目 |
 

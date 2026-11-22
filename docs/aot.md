@@ -1,6 +1,6 @@
 # host 層級 AoT
 
-把系統映像裡的 guest 原生程式碼（ARM64 ELF 與 boot image 的 oat）在 Mac 上預先翻譯成 iOS 原生碼，連同 app 一起簽章；執行時遇到這些程式碼就跑翻譯好的版本，其他照舊走 gadget。App Store 版本不能在執行時產生可執行的程式碼，所以這是唯一能讓系統程式碼脫離 gadget 的方法。1.0 範圍（2026-11-21 定案）。
+把系統映像裡的 guest 原生程式碼（ARM64 ELF 與 boot image 的 oat）在 Mac 上預先翻譯成 iOS 原生碼，連同 app 一起簽章；執行時遇到這些程式碼就跑翻譯好的版本，其他照舊走 gadget。App Store 版本不能在執行時產生可執行的程式碼，所以這是唯一能讓系統程式碼脫離 gadget 的方法。原本列入 1.0（2026-11-21）；階段 2 量到它在 Mac 上不比 gadget 快，所以 1.0 不帶翻譯包，加速改到 1.1（見階段 2 結果）。
 
 ## 現在的成本（已量測）
 
@@ -71,13 +71,31 @@
 - LTP 沒跑：這台 Mac 沒有 Linux guest 的 rootfs，要經 `tools/rootfs/provision.py` 下載。
 - 第 2 階段要處理的：翻譯包裡區塊之間的連結不能改程式碼，改走資料表；indirect link 的 site key 目前仍是編譯時的 PC，翻譯包要換成模組與位移。
 
+## 階段 2 結果（Kernarium，Mac 啟動器，2026-11-22）
+
+- 翻譯器 `uml-aot-translate` 讀 r36 的覆蓋率記錄，依 JIT 的切法（遇到條件分支就結束，每個起點都算一個區塊）把記錄到的區塊編成位置無關、走表格連結、會記下自己直接寫入的翻譯；含 exclusive 的區塊不收，留給 gadget。結果約 200 萬個區塊、1.2 GB 程式碼，連同 guest 指令字與查找表共 1.4 GB；查找以 guest 指令字與 PC 的低 12 位元為準，命中率 99.3–99.6%。
+- 翻譯包記下它的虛擬 CPU，預設 `ios`（gadget 引擎的 profile 與 A14 共有的部分）；host 具備時 runtime 就向 guest 呈現這個 profile，所以同一份翻譯包可以在每台支援的裝置上跑。
+- 正確性：A64 指令語料的 JIT lane 與 gadget lane 都能配語料的翻譯包跑過；Android（6 vCPU）在 JIT＋翻譯包、gadget＋翻譯包下都能開機。途中修掉的：兩個 executor 同時佔著 MMU 閘門，遇到 shootdown 會死結；exclusive 和 JIT 的軟體 reservation 不相容；直接連結表滿了不回收，96% 的區塊跑起來沒有連結；從不寫記憶體的區塊進入的 chain，一碰到會寫的區塊就停。
+- 效能（Mac，r36，6 vCPU、4 GB，開機、Settings 冷啟動、Settings 捲動 20 次）：
+
+| 模式 | 開機 | 冷啟動 | 捲動的 jank |
+|---|---|---|---|
+| gadget | 19 秒 | 0.9–1.1 秒 | 0.8–1.3% |
+| JIT | 49–56 秒 | 2.3–4.5 秒 | 6–13% |
+| JIT＋翻譯包 | 38–43 秒 | 2.1–3.5 秒 | 12–20% |
+| gadget＋翻譯包 | 19–84 秒，多半約 80 秒 | 1.4–2.0 秒 | 14–16% |
+
+- 結論：翻譯包是對的，但在 Mac 上不比 gadget 快。對 Android UI，JIT 的 executor 比 gadget 的 dispatch 貴：每次進入要查一次 cache（約 0.5 µs），平均只跑約 60 道指令就回來。gadget＋翻譯包另外還有兩個問題：exclusive 留給 gadget，所以每個 lock 都要切換兩次 executor；有時會長時間停頓（一次是 init 的 `class_start late_start` 卡了 60 秒），原因還沒查清。「JIT 的程式碼品質省 1.5 倍」的推論只在長時間的單一迴圈成立（md5），UI 的工作量不成立。
+- 1.0 因此不帶翻譯包：Andarium 只在打包了 `TranslationPack.xcframework` 時才嵌入（Kernarium `package-ios-translation-pack.sh`），預設不打包；翻譯器、格式、runtime 的查找與 gadget 的交接都留著。要讓翻譯包值得帶，先要讓翻譯包的 executor 每個區塊的成本低於 gadget：在 executor 裡就串到底（不回 C++ 查 cache）、exclusive 也能留在翻譯包裡、切換不重設 gadget 的 return stack。這些放到 1.1。
+
 ## 階段
 
 | 階段 | 內容 | 測試 |
 |---|---|---|
 | 0 覆蓋率 ✅ | gadget 引擎記下翻譯過的區塊，歸到映像的檔案與位移；算出要翻譯多少 | Mac 啟動器 |
 | 1 位置無關 ✅ | JIT 編譯器加位置無關模式，在 Mac 的 JIT 引擎上跑，量它比一般 JIT 慢多少 | A64 語料、LTP、Android 量測 |
-| 2 翻譯包 | 離線翻譯器、翻譯包格式、Mac 上 gadget＋翻譯包的執行 | 語料編成測試用翻譯包；Settings 捲動、冷啟動 |
-| 3 App Store 版 | App Store runtime 接上翻譯包、bundle 檢查、release 驗收 | Simulator、實機（裝置檢測的 CPU 與畫面繪製） |
+| 2 翻譯包 ✅ Mac（正確，但不比 gadget 快） | 離線翻譯器、翻譯包格式、Mac 上 gadget＋翻譯包的執行 | 語料編成測試用翻譯包；Settings 捲動、冷啟動 |
+| 2b 每個區塊的成本（1.1） | 翻譯包的 executor 串到底、exclusive 留在翻譯包、切換不重設 gadget 的狀態，直到 gadget＋翻譯包在 Mac 上勝過 gadget | 同上 |
+| 3 iOS 版（1.1） | 側載版嵌入翻譯包（打包與嵌入已完成，預設不打包）；App Store runtime 接上翻譯包、bundle 檢查、release 驗收 | Simulator、實機（裝置檢測的 CPU 與畫面繪製） |
 | 4 擴大 | 依量測加進 boot oat 與更多函式庫 | 實機 |
 | 5 B 的評估 | 16 KiB 頁、每個位址空間的視窗、缺頁處理；和自有 kernel 的設計一起 | Mac 原型 |
