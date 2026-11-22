@@ -8,7 +8,7 @@ guest 裡的 iDroid 主機服務（`org.idroid.host`，原始碼在 `overlay/pac
 - 同時只有一條連線。新的連線取代舊的，舊連線會被關掉。
 - 連線斷了就是斷了，host 重新連線後重新打招呼。guest 不保留任何待送的訊息。
 
-已使用的 port：5555 adbd、5556 動作感測器、5557 主機服務、5558 AAC 編解碼器（Kernarium 的 Codec2 store）。
+已使用的 port：5555 adbd、5556 動作感測器、5557 主機服務、5558 AAC 編解碼器（Kernarium 的 Codec2 store）、5559 震動 HAL、5560 composer（host 持有顯示時的圖層清單）。
 
 ## 訊框
 
@@ -236,6 +236,14 @@ host 第一次需要定位時（而且在前景）才向使用者要「使用 Ap
 | `nowplaying.command` | host → guest | `action`（同上，`seek` 另帶 `position` 毫秒） | 使用者在裝置上按的控制，交給 session 的 transport controls |
 
 host 依播放中的速度從 `position` 推算目前位置。
+
+### 子母畫面（`pip`，host → guest）
+
+```json
+{"t": "pip", "active": true}
+```
+
+host 只用子母畫面顯示 guest 的影片、沒有東西顯示其餘畫面時送 `active: true`：guest 的每個程序停止繪圖（`DrawingBridge` 設 `sys.idroid.drawing`，再要所有程序重讀系統屬性，frameworks/base 的 `ActivityThread` 依它開關 hardware renderer），`active: false` 或 host 斷線時恢復並重畫。
 
 ### 網路狀態（`network.state`，host → guest）
 

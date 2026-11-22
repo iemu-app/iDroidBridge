@@ -51,7 +51,7 @@ final class HostLink {
     static final String TAG = "IDroidHost";
     static final int PORT = 5557;
     static final int VERSION = 1;
-    private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "share.receive", "config", "share", "sharesheet", "ime", "open", "media", "photos", "camera", "webview", "nowplaying"};
+    private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "share.receive", "config", "share", "sharesheet", "ime", "open", "media", "photos", "camera", "webview", "nowplaying", "pip"};
 
     private static HostLink sInstance;
 
@@ -252,6 +252,7 @@ final class HostLink {
             mHostCapabilities = Collections.emptySet();
             mMain.post(ChooserActivity::hostLost);
             LocationBridge.get().hostLost();
+            DrawingBridge.hostDisconnected();
             IOException gone = new IOException("the host went away");
             for (CompletableFuture<Frame> waiting : mPending.values()) waiting.completeExceptionally(gone);
         }
@@ -321,6 +322,9 @@ final class HostLink {
                     break;
                 case "photos.changed":
                     PhotosProvider.libraryChanged(mContext);
+                    break;
+                case "pip":
+                    DrawingBridge.pictureInPicture(frame.header.optBoolean("active"));
                     break;
                 case "nowplaying.command":
                     NowPlayingBridge.command(frame.header);

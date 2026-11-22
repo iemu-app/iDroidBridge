@@ -83,6 +83,14 @@ DeviceChecker 的「影片播放」（H.264 1280x720 到 SurfaceView，6 秒，1
 - Andarium：每個影片圖層一個 `GuestVideoView`：AVSampleBufferDisplayLayer 放在裁切用的外框裡，用 frame 對準來源裁切（以 buffer 的 clean aperture 為準），先翻轉再旋轉 90°，每張新畫面以「立即顯示」送進去；和區域一起依 z 排在 Metal 畫面下方，觸控仍歸 guest。
 - release fence：host 顯示的是解碼器自己的 CVPixelBuffer，不是 guest 的 buffer，所以影片 buffer 下一幀就能交還，不需要等 host。
 
+## 階段 4 做法（route p0007、p0017、p0018，runtime API 36）
+
+- 背景的 GPU 不用「停泊」：iOS 拒絕背景 Metal，host 照舊 hold 所有 GPU 請求，改成讓 guest 在 hold 期間完全不碰 GPU。
+- 時序（`PauseController`）：子母畫面可能開始時（有在播放的 host 影片圖層，iOS 說 possible），Andarium 離開前景時先 hold 顯示、300 毫秒後才 hold GPU，讓 composer 與解碼器在 GPU 被 hold 前看到；回前景時先放 GPU 再放顯示。子母畫面沒開（使用者關了自動子母畫面）或在背景被關掉，guest 照舊暫停。
+- hold 顯示：runtime 連到 composer 的 vsock 5560。連線期間 composer 只留 host 顯示的影片，其餘圖層一律 device occluded（SurfaceFlinger 的 CLIENT 要求也一樣，SurfaceFlinger 只記錄、不阻止），不做 KMS commit、present fence 為空，紀錄改從連線送；它設 `vendor.idroid.display_held`，V4L2 解碼器就不 flush 到 GPU。vsync 由 guest kernel 的 vblank 計時器產生，不需要 commit。host 從 picture index 依 GPU 裝置記下的 backing 位址找畫面，交給 Andarium 的影片 view，子母畫面顯示的就是它。
+- guest 的程序停止繪圖：host services `pip` → `sys.idroid.drawing` → 每個程序的 `ActivityThread` 呼叫 `HardwareRenderer.setDrawingEnabled`，恢復時重畫每個視窗。直接用 GL 或 Vulkan 的 app（TextureView、遊戲）不在此列，背景時照樣會停。
+- 控制：子母畫面的播放、暫停、跳轉交給 `GuestNowPlaying`，也就是 media session 的 transport controls。
+
 ## 階段 2 結果（r36，Mac 上的 Andarium，2026-11-22）
 
 DeviceChecker 的「影片播放」：composer 讀到 capset 版本 3，SurfaceView 的影片圖層是 DEVICE 合成且清掉 client target，188／188 幀顯示。Andarium 的影片 view 位置與 guest 的 SurfaceView 一致（1330×748，16:9），讀回它正在顯示的 CVPixelBuffer（1280×720），中央 Y=92，就是範例的藍色。舊的 composer（r35）配新的 host 照樣送影子紀錄，播放不受影響。

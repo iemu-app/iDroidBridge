@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: Apache-2.0
+# Whether the guest's processes draw (idroid_host_app.te).
+sys.idroid.drawing    u:object_r:idroid_drawing_prop:s0 exact bool

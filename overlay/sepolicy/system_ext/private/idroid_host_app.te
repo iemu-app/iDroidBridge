@@ -19,3 +19,11 @@ allow idroid_host_app self:vsock_socket { create bind listen accept read write g
 # primary DRM node and skips it when the stat fails (Kernarium's
 # graphics_device.te explains why that node stays denied).
 dontaudit idroid_host_app graphics_device:chr_file getattr;
+
+# While the host shows only its picture in picture, the application tells
+# every process to stop drawing (sys.idroid.drawing), and each process, the
+# system server's included, reads it once told properties changed.
+system_public_prop(idroid_drawing_prop)
+set_prop(idroid_host_app, idroid_drawing_prop)
+get_prop(appdomain, idroid_drawing_prop)
+get_prop(system_server, idroid_drawing_prop)
