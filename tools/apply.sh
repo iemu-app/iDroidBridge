@@ -105,13 +105,16 @@ generate=(--aosp-source "$AOSP_SOURCE")
 "${config[@]}" generate "${generate[@]}" ||
 	fail "the configuration does not fit this build"
 # The chosen options' repositories, each exactly at its pinned commit
-# (pin/repositories.toml); the rsync above removed any earlier copy.
+# (pin/repositories.toml); the rsync above removed any earlier copy. The
+# files take the time of the copy (tar -m), not git archive's commit time:
+# a commit older than an earlier build's outputs would leave those outputs
+# current for the build tool.
 copied=$("${config[@]}" repositories) || fail "the configuration's repositories do not check out"
 while read -r name commit; do
 	[ -n "$name" ] || continue
 	mkdir -p "$AOSP_SOURCE/vendor/idroid/repositories/$name"
 	git -C "$REPOSITORIES/$name" archive "$commit" |
-		tar -x -C "$AOSP_SOURCE/vendor/idroid/repositories/$name" ||
+		tar -x -m -C "$AOSP_SOURCE/vendor/idroid/repositories/$name" ||
 		fail "$name: commit $commit could not be copied"
 	printf 'apply: %s copied at %s\n' "$name" "$commit"
 done <<< "$copied"
