@@ -34,7 +34,7 @@ App releaseOutputBuffer → SurfaceFlinger latch → drm_hwcomposer：NV12 沒�
 
 ### 前景
 
-- host：`submitDisplayLayers` v2 經 index 找到畫面；新的 runtime API 35 在 GPU 執行緒把 {id、CVPixelBuffer、裁切、旋轉} 交給 app。不能走 `DisplayLayersHub::notify`（它在 `MetalPresentationState::draw` 裡，背景時不會跑）。
+- host：`submitDisplayLayers` v2 經 index 找到畫面；runtime API 35 把 {id、CVPixelBuffer、裁切、旋轉} 交給 app。前景經 `DisplayLayersHub::notify`，與區域同一個 Core Animation transaction；它在 `MetalPresentationState::draw` 裡，背景時不會跑，所以階段 4 要另一條在 GPU 執行緒的路。
 - Andarium：`GuestLayer.regionView` 傳回 AVSampleBufferDisplayLayer 的 view（裁切用外框、旋轉用 affine transform）；`GuestMetalView.point(inside:)` 要讓影片區域的觸控留給 guest（WebView 區域則交給 iOS）。
 - 影片是底層：控制列、字幕在它上面，照樣由 GPU 合成。release fence 用圖層清單送出時的 fence。
 - 省下：SurfaceFlinger 合成影片的 GPU 工作與它取樣前的上傳。待測：只有影片在動時 client target 快取能否命中（命中就連 KMS commit 都省掉）；有區域時每幀 `waitUntilScheduled` 的成本。
@@ -75,6 +75,13 @@ App releaseOutputBuffer → SurfaceFlinger latch → drm_hwcomposer：NV12 沒�
 ## 階段 1 結果（r27，Mac 啟動器，2026-11-21）
 
 DeviceChecker 的「影片播放」（H.264 1280x720 到 SurfaceView，6 秒，186／186 幀顯示，31 fps）：host 收到 178 筆影子影片圖層，176 筆以 backing 位址對到解碼器剛寫進的畫面（98.9%），每筆都帶對的串流、序號、尺寸與格式；2 筆未命中都在播放結束那一刻（解碼串流已關、索引已清，但畫面還留著最後一張），階段 2 在這種情況改回 GPU 合成即可。兩個裝置看到同一個 guest 實體位址的推論成立，不需要 v4l2_codec2 的私有 control。
+
+## 階段 2 做法（Kernarium route p0017、runtime API 35）
+
+- guest：host 的 capset 24 是版本 3 時，SurfaceFlinger 要 DEVICE 合成、buffer 是 NV12／P010、有 prime fd、已知 resource id、顯示框不空的圖層成為 `kHostVideo`：比照 sideband 規劃（不占平面、不進 client 合成），client target 在那裡清成透明，回報給 SurfaceFlinger 的仍是 DEVICE；紀錄只設影片 flag。版本 2 的 host 照舊收到影子紀錄，SurfaceFlinger 要 CLIENT 的圖層（圓角、陰影）也留給 guest 合成。
+- host：Andarium 開機時設 `host_video_layers`，picture index 就標成「host 顯示」，capset 回報版本 3，解碼器保留每張畫面的 CVPixelBuffer。每個串流只留最近 6 張的 CVPixelBuffer，顯示了某一張就放掉更早的。圖層清單整份驗證過才查 index，所以被拒的清單不會改變任何東西；查不到畫面時沿用該圖層上一張，清單不再列它或裝置重設時才放掉。
+- Andarium：每個影片圖層一個 `GuestVideoView`：AVSampleBufferDisplayLayer 放在裁切用的外框裡，用 frame 對準來源裁切（以 buffer 的 clean aperture 為準），先翻轉再旋轉 90°，每張新畫面以「立即顯示」送進去；和區域一起依 z 排在 Metal 畫面下方，觸控仍歸 guest。
+- release fence：host 顯示的是解碼器自己的 CVPixelBuffer，不是 guest 的 buffer，所以影片 buffer 下一幀就能交還，不需要等 host。
 
 ## 風險與不可行的條件
 
