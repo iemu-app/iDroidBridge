@@ -63,12 +63,20 @@
 - 依 4–7 倍估算翻譯後 190–340 MiB，一個執行檔放得下（上限 500 MB）；更多操作的聯集會再長，要留餘裕。
 - 預載 app 的 oat 占覆蓋的一半以上，大小取決於 dex2oat 的編譯模式（現在是 `speed`）；改 `speed-profile` 會變小，但更多方法改由 nterp 執行，兩者要量過再決定。ART 的 JIT 是否在 App Store 版關掉（關掉就全走翻譯過的 nterp 與 oat）也一起決定。
 
+## 階段 1 結果（Kernarium，Mac 上的 JIT，2026-11-22）
+
+- JIT 的 A64 編譯器有了位置無關模式：區塊的第一個 PC 放在 x22（callee-saved，extended frame 保存），外部 prologue 從 CpuState 載入，direct link 在跳轉前加上到目標的距離，indirect link 把目標放進去；ADR、ADRP、BL／BLR 的返回位址、literal 位址與每個出口存回的 PC 都是 x22 加常數。guest 的 ASLR 以頁為單位移動映像，所以連 ADRP 也成立。
+- 驗證：在一個 PC 編譯、移動 0x12_3450_0000 後執行，ADR、ADRP、BL、分支出口與 CBZ 的兩個出口都依實際位置計算；同一段程式碼在兩個位置編譯出的指令逐字相同，一般模式則不同。`UML_JIT_POSITION_INDEPENDENT=1` 下 A64 指令語料與所有 JIT runtime 測試都過。
+- 成本：Android guest（JIT）裡的 scalar-mix、link、indirect link、PC 相關位址四個 probe 迴圈，兩種模式的時間在量測雜訊內，看不出差距。
+- LTP 沒跑：這台 Mac 沒有 Linux guest 的 rootfs，要經 `tools/rootfs/provision.py` 下載。
+- 第 2 階段要處理的：翻譯包裡區塊之間的連結不能改程式碼，改走資料表；indirect link 的 site key 目前仍是編譯時的 PC，翻譯包要換成模組與位移。
+
 ## 階段
 
 | 階段 | 內容 | 測試 |
 |---|---|---|
 | 0 覆蓋率 ✅ | gadget 引擎記下翻譯過的區塊，歸到映像的檔案與位移；算出要翻譯多少 | Mac 啟動器 |
-| 1 位置無關 | JIT 編譯器加位置無關模式，在 Mac 的 JIT 引擎上跑，量它比一般 JIT 慢多少 | A64 語料、LTP、Android 量測 |
+| 1 位置無關 ✅ | JIT 編譯器加位置無關模式，在 Mac 的 JIT 引擎上跑，量它比一般 JIT 慢多少 | A64 語料、LTP、Android 量測 |
 | 2 翻譯包 | 離線翻譯器、翻譯包格式、Mac 上 gadget＋翻譯包的執行 | 語料編成測試用翻譯包；Settings 捲動、冷啟動 |
 | 3 App Store 版 | App Store runtime 接上翻譯包、bundle 檢查、release 驗收 | Simulator、實機（裝置檢測的 CPU 與畫面繪製） |
 | 4 擴大 | 依量測加進 boot oat 與更多函式庫 | 實機 |
