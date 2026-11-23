@@ -117,6 +117,14 @@
 - 離開：未翻譯的目標、SVC、fault、沒做的指令、中斷（迴圈回跳與呼叫時檢查執行脈絡的中斷序號）、指令預算、呼叫深度。離開時 CpuState 與 PC 完整，gadget 從那裡接。
 - 關掉 guest 的 ART JIT（Twoyi 也關）：JIT 產生的碼只能走 gadget；關掉後熱的 Java 留在翻好的 oat 或 nterp（nterp 在 libart 裡，也會被翻）。使用者安裝的 app：.so 走 gadget，Java 由裝置上的 dex2oat 編（產生的碼走 gadget）或只做 verify 交給原生的 nterp，量過再選。
 
+### U0 結果（Kernarium，Mac，2026-11-23）
+
+- Kernarium `darwin/cpu/arm64/gadgets/units/`：翻譯器 `lift_a64.py`、C 介面 `uml_units.h`、gadget executor 的 runtime；macOS 啟動器以 `UML_ARM64_UNIT_PACK` 連結一個 pack。
+- 已涵蓋：整數、分支、通用暫存器與 B/H/S/D/Q 的 load／store（含 pair、literal）、LDAR／STLR、LDXR／STXR（與 gadget 的 monitor 相容）、hint、NZCV，以及 Advanced SIMD／浮點運算（照搬成 host 的同一道指令）；BLR／BR 的目標若有單元就原生呼叫或跳轉（跳表、函式指標、PLT）。
+- 正確性：`arm64-units-differential` 把同一份 C++ 編成 guest ELF 翻譯、再和原生版本比對（約 50 個函式），全部一致；gadget 與指令語料等 211 個 arm64 測試不受影響。
+- 速度：libcrypto 的 `md5_block_data_order`，在 host 的測試程式 64 MiB 約 84 ms（原生約 85 ms）；在 Android guest 裡 `md5sum` 64 MiB，單元 0.12–0.13 秒、gadget 0.57–0.60 秒（含讀檔與 kernel）。
+- 以 r41 開機的取樣加權，翻譯器能處理 95% 以上執行到的指令；開機的覆蓋率是 629 個檔案、27.7 MiB（SystemUI 8.7、boot-framework 2.5、libart 2.2、Launcher 1.6、services 1.4 MiB），另有 59 MiB 是執行期產生的程式碼（多半是 ART JIT），所以要關掉 guest 的 JIT。
+
 ### 驗證與里程碑
 
 | 里程碑 | 內容 | 過關條件 |
