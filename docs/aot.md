@@ -1,6 +1,6 @@
 # host 層級 AoT
 
-把系統映像裡的 guest 原生程式碼（ARM64 ELF 與 boot image 的 oat）在 Mac 上預先翻譯成 iOS 原生碼，連同 app 一起簽章；執行時遇到這些程式碼就跑翻譯好的版本，其他照舊走 gadget。App Store 版本不能在執行時產生可執行的程式碼，所以這是唯一能讓系統程式碼脫離 gadget 的方法。原本列入 1.0（2026-11-21）；階段 2 量到它在 Mac 上不比 gadget 快，所以 1.0 不帶翻譯包，加速改到 1.1（見階段 2 結果）。
+把系統映像裡的 guest 原生程式碼（ARM64 ELF 與 boot image 的 oat）在 Mac 上預先翻譯成 iOS 原生碼，連同 app 一起簽章；執行時遇到這些程式碼就跑翻譯好的版本，其他照舊走 gadget。App Store 版本不能在執行時產生可執行的程式碼，所以這是唯一能讓系統程式碼脫離 gadget 的方法。原本列入 1.0（2026-11-21）；階段 2 量到它在 Mac 上不比 gadget 快，所以 1.0 不帶翻譯包，加速改到 1.1（見階段 2 結果）。2026-11-23 改為：1.0 等單元翻譯器（見「單元翻譯器」），系統映像的程式碼翻成原生碼，只有使用者安裝的 APK 走 gadget。
 
 ## 現在的成本（已量測）
 
@@ -87,6 +87,43 @@
 
 - 結論：翻譯包是對的，97% 的 guest 指令在翻譯包裡執行，但在 Mac 上仍然不比 gadget 快。對 Android UI，每次進入翻譯包的 executor 要約 0.5 µs，平均只跑約 100 道指令就回到 C++；約 85% 的 chain 停在連結表沒有的目標，或翻譯包根本沒有的目標（ART 在執行期 JIT 出來的程式碼）。gadget 的後繼連結是直接存在程式裡的指標，翻譯包的連結要查雜湊表，所以每個區塊都比較貴。連結表從 2^14 放大到 2^17、每次進入都先準備好浮點狀態，都量不出差別。「JIT 的程式碼品質省 1.5 倍」的推論只在長時間的單一迴圈成立（md5），UI 的工作量不成立。
 - 1.0 因此不帶翻譯包：Andarium 只在打包了 `TranslationPack.xcframework` 時才嵌入（Kernarium `package-ios-translation-pack.sh`），預設不打包；翻譯器、格式、runtime 的查找與 gadget 的交接都留著。要讓翻譯包值得帶，1.1 要先做：每個翻譯包區塊有自己的後繼欄位（資料，不改程式碼），chain 不必查表；ART JIT 出來的程式碼和翻譯包之間的切換變便宜，或讓預載 app 少用 JIT；切換時不重設 gadget 的 return stack。
+
+## 單元翻譯器（2026-11-23 起，1.0 等它）
+
+和階段 2 的翻譯包不同：不是預先編好 JIT 的區塊、再由另一個 executor 一次跑一個區塊，而是把 guest 的 A64 轉成 C，用 clang `-O3` 編，執行時留在 gadget executor 裡，不切換。
+
+### 為什麼從建好的二進位翻，不從原始碼編
+
+- 從原始碼編也省不掉位址轉換：上百個 guest 程序共用一個 iOS 程序，同一個位址在不同程序指向不同記憶體，每次存取都要查軟體 TLB；syscall 要進 UML kernel、TLS 要用 guest 的。這些要改 clang 後端才做得到，等於把翻譯器搬進編譯器。kernel 能從原始碼編，是因為它只有一個位址空間。
+- boot image、system_server、SystemUI 的原生碼是 dex2oat 產生的，沒有可以重編的原始碼；從原始碼走要改 ART 的編譯器後端，還要讓 GC 掃堆疊、靠 SIGSEGV 的 null check、stack map 照常成立。翻 oat 時這些自動成立。
+- 翻出來的每段原生碼都對應 guest 的 PC，guest 看到的暫存器與堆疊在指令邊界和原本一樣，所以能在任何地方交回 gadget（app 的 .so、JNI、callback、C++ exception、unwind）；從原始碼編就沒有這個對應。
+- 原始碼的用處：builder 上未 strip 的 ELF 提供函式邊界與 jump table。從原始碼編真正划算的是 B（每個位址空間一個視窗），它和自有 kernel 一起設計。
+
+### 翻譯
+
+- 輸入：release 的 ELF 與 oat、覆蓋率記錄（階段 0 的工具）、builder 上未 strip 的符號、oat 的方法表。只翻覆蓋到的程式碼。
+- 每個覆蓋到的 guest 基本區塊是一個 C 函式。區塊之間的直接分支是 musttail 呼叫；BL 是一般的 C 呼叫，callee 的 RET 若 x30 等於呼叫端給的返回位址就原生返回，否則一路回報到入口離開；間接分支查模組內的表，查不到就離開。原生呼叫深度有上限，超過就離開（guest 的堆疊在 guest 記憶體裡，狀態完整）。
+- guest 暫存器：第一版放在 CpuState，靠 clang 在區塊內與內嵌的後繼保留在 host 暫存器；之後再把常用的暫存器改成在區塊之間以參數傳遞（`preserve_none`）。
+- 記憶體存取內嵌 gadget 引擎同一份 TLB 的探測（以最後一個 byte 的頁為 key，跨頁自然 miss），miss 呼叫 `Tlb::translate`；fault 時寫回狀態、PC 指向該指令，回報 memory_fault，和 gadget 相同。exclusive 走 gadget 的 monitor 語意。
+- 位置無關：模組基底在進入時由 PC 減去位移算出，ADR、ADRP、literal 與 BL 的返回位址都是基底加常數。
+- 同一個 ISA：浮點與 NEON 用 host 的 intrinsic，在 guest 的 FPCR 下執行（gadget 的 native FP 環境），結果和硬體相同。
+- 沒做的指令：區塊在它之前結束，交給 gadget。第一版做整數、分支、load／store、常用的浮點與 NEON，其餘照覆蓋率裡的執行次數補。
+- 輸出切成多個 framework（每個 `__TEXT` 不超過 500 MB），跟著 release 走，納入 release 的驗收。
+
+### 執行
+
+- 接在 gadget executor 的 `run_block`：找區塊前先查單元表，命中就直接呼叫原生碼，用 gadget 的 TLB、CpuState 與執行脈絡。gadget 連到單元起點的連結保持不連，回到 `run_block`。
+- 認模組：程式碼頁第一次執行時，以 host 頁位址為 key 算內容雜湊，對到翻譯結果的頁表；之後跨頁的直接分支查「已驗證的程式碼頁」快取。程式碼被改寫時沿用 gadget 的 code sequence 失效。
+- 離開：未翻譯的目標、SVC、fault、沒做的指令、中斷（迴圈回跳與呼叫時檢查執行脈絡的中斷序號）、指令預算、呼叫深度。離開時 CpuState 與 PC 完整，gadget 從那裡接。
+- 關掉 guest 的 ART JIT（Twoyi 也關）：JIT 產生的碼只能走 gadget；關掉後熱的 Java 留在翻好的 oat 或 nterp（nterp 在 libart 裡，也會被翻）。使用者安裝的 app：.so 走 gadget，Java 由裝置上的 dex2oat 編（產生的碼走 gadget）或只做 verify 交給原生的 nterp，量過再選。
+
+### 驗證與里程碑
+
+| 里程碑 | 內容 | 過關條件 |
+|---|---|---|
+| U0 | 翻譯器與 runtime 的骨架；A64 指令語料加 unit lane；toybox md5 | 語料結果與 gadget lane 相同；md5 明顯快過 JIT（gadget 約原生 14%、JIT 25%） |
+| U1 | libc、linker、libart（含 nterp）、boot oat、services、SystemUI | Mac 上開機與 Settings 冷啟動、捲動快過 gadget |
+| U2 | 依覆蓋率擴大、關掉 guest JIT、App Store bundle 檢查與 release 驗收 | Simulator、實機 |
 
 ## 階段
 
