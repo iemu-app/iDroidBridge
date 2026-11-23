@@ -125,6 +125,13 @@
 - 速度：libcrypto 的 `md5_block_data_order`，在 host 的測試程式 64 MiB 約 84 ms（原生約 85 ms）；在 Android guest 裡 `md5sum` 64 MiB，單元 0.12–0.13 秒、gadget 0.57–0.60 秒（含讀檔與 kernel）。
 - 以 r41 開機的取樣加權，翻譯器能處理 95% 以上執行到的指令；開機的覆蓋率是 629 個檔案、27.7 MiB（SystemUI 8.7、boot-framework 2.5、libart 2.2、Launcher 1.6、services 1.4 MiB），另有 59 MiB 是執行期產生的程式碼（多半是 ART JIT），所以要關掉 guest 的 JIT。
 
+### U1 進度（Kernarium，Mac，2026-11-23）
+
+- `pack_from_coverage.py` 把覆蓋率記錄直接翻成拆檔的 pack：libart 的開機覆蓋率約 10.8 萬個區塊，翻譯 28 秒、10 核編譯約 1 分鐘。
+- 逐區塊比對檢查器：`DARWIN_UML_UNITS_CHECK=PATH`（guest 用 1 個 vCPU）。每次進入單元，先讓單元在它碰到的頁的拷貝上跑，再讓 gadget 在真正的記憶體上跑同樣的指令數，比對暫存器、旗標、向量、exclusive 記錄與碰過的頁。不一致時，自動縮小到單元兩個停止點（迴圈回跳、呼叫）之間第一段出錯的指令，寫進報告。guest 一律照 gadget 的結果繼續。r41 開機：約 6200 萬次進入，全部一致。
+- 開機卡在 odsign 的原因：libart 有 27 個區塊的第一道指令是翻譯器還沒做的 LSE 原子指令（CAS、LDADD、SWP、STEORL…）。這種區塊一道指令都沒執行就在原地離開，executor 又找到同一個區塊，那條 guest 執行緒就永遠卡住。修正：這種區塊不當入口；單元若沒執行任何指令就在原地離開，該指令交給 gadget。修正後 1 個與 6 個 vCPU 都能開機完成。
+- 第一個開機數字（6 vCPU，guest 時鐘到 `sys.boot_completed`）：只翻 libart 16.0–17.1 秒，gadget 15.2–15.8 秒，沒有變快。一個函式庫占開機的比例太小，而且約 5 道指令的區塊仍要約 100 道 host 指令（旗標、retired 計數、暫存器都經過記憶體）。下一步：整個系統的 pack、便宜的區塊（暫存器以 `preserve_none` 參數傳遞、旗標存活分析、retired 放暫存器）、補上 LSE 原子指令。
+
 ### 驗證與里程碑
 
 | 里程碑 | 內容 | 過關條件 |
