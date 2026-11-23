@@ -28,8 +28,8 @@
 |---|---|---|
 | 記憶體存取 | 和 JIT 一樣查軟體 TLB | 每個位址空間一個 host 視窗，存取是「視窗基底＋位址」一道指令，缺頁由 host 的例外轉成 guest 的 page fault |
 | 預期 | 每幀 CPU 約省 1.5 倍 | 接近原生（LFI 式的成本約 6–7%） |
-| 前提 | 現在的 UML 與 gadget runtime 就能做 | host 頁是 16 KiB：guest 也要 16 KiB 頁（Kernarium 曾有 16 KiB 設定檔，G281 拿掉），或 4 KiB 對不齊的映射退回軟體 MMU；同時有多個 vCPU 跑不同程序，每個位址空間要有自己的視窗，iOS 的位址空間（extended virtual addressing）放得下幾個要量 |
-| 時機 | 1.0 | 和自有 kernel 一起設計 |
+| 前提 | 現在的 UML 與 gadget runtime 就能做 | host 頁是 16 KiB：guest 也要 16 KiB 頁（Kernarium 曾有 16 KiB 設定檔，G281 拿掉）；iOS 第三方 app 的位址空間最多 63 GiB，放不下 guest 的 47 位元位址，要改成區段表（見「B 的評估」） |
+| 時機 | 1.0 | 不需要自有 kernel，UML 也能做；評估後排在 A 的區塊成本之後（2026-11-24） |
 
 兩條路共用：離線翻譯器、翻譯包的格式、執行時的查找、與 gadget 的交接。所以先做 A，B 換掉的是記憶體存取的 lowering 與缺頁處理。Twoyi 證明 A 加上整個系統的翻譯就夠讓 Android 流暢，B 只在量測顯示 TLB 是瓶頸時才值得做。
 
@@ -97,7 +97,7 @@
 - 從原始碼編也省不掉位址轉換：上百個 guest 程序共用一個 iOS 程序，同一個位址在不同程序指向不同記憶體，每次存取都要查軟體 TLB；syscall 要進 UML kernel、TLS 要用 guest 的。這些要改 clang 後端才做得到，等於把翻譯器搬進編譯器。kernel 能從原始碼編，是因為它只有一個位址空間。
 - boot image、system_server、SystemUI 的原生碼是 dex2oat 產生的，沒有可以重編的原始碼；從原始碼走要改 ART 的編譯器後端，還要讓 GC 掃堆疊、靠 SIGSEGV 的 null check、stack map 照常成立。翻 oat 時這些自動成立。
 - 翻出來的每段原生碼都對應 guest 的 PC，guest 看到的暫存器與堆疊在指令邊界和原本一樣，所以能在任何地方交回 gadget（app 的 .so、JNI、callback、C++ exception、unwind）；從原始碼編就沒有這個對應。
-- 原始碼的用處：builder 上未 strip 的 ELF 提供函式邊界與 jump table。從原始碼編真正划算的是 B（每個位址空間一個視窗），它和自有 kernel 一起設計。
+- 原始碼的用處：builder 上未 strip 的 ELF 提供函式邊界與 jump table。從原始碼編真正划算的是 B（直接存取記憶體），它的評估見下。
 
 ### 翻譯
 
@@ -132,6 +132,19 @@
 - 開機卡在 odsign 的原因：libart 有 27 個區塊的第一道指令是翻譯器還沒做的 LSE 原子指令（CAS、LDADD、SWP、STEORL…）。這種區塊一道指令都沒執行就在原地離開，executor 又找到同一個區塊，那條 guest 執行緒就永遠卡住。修正：這種區塊不當入口；單元若沒執行任何指令就在原地離開，該指令交給 gadget。修正後 1 個與 6 個 vCPU 都能開機完成。
 - 第一個開機數字（6 vCPU，guest 時鐘到 `sys.boot_completed`）：只翻 libart 16.0–17.1 秒，gadget 15.2–15.8 秒，沒有變快。一個函式庫占開機的比例太小，而且約 5 道指令的區塊仍要約 100 道 host 指令（旗標、retired 計數、暫存器都經過記憶體）。下一步：整個系統的 pack、便宜的區塊（暫存器以 `preserve_none` 參數傳遞、旗標存活分析、retired 放暫存器）、補上 LSE 原子指令。
 
+### B 的評估（2026-11-24）
+
+在 UML 上做 B 不需要自有 kernel：guest 改用 16 KiB 頁，guest 的頁直接映射進 host 的視窗，翻譯碼不再查 TLB。查過與量過的：
+
+- **體積**：同一批 18,101 個 libart 區塊（不內聯），查 TLB 的版本 5.50 MB，直接存取（每次存取前把改過的暫存器寫回 CpuState）2.60 MB，少 53%。
+- **iOS 的位址空間**：第三方 app 加上 extended-virtual-addressing 後上限是 63 GiB（XNU 的 `MACH_VM_JUMBO_ADDRESS` 0xFC0000000）；完整的 47 位元要 Apple 私有的 `com.apple.kernel.large-file-virtual-addressing`。Kernarium 的 kernel 視窗占 48–62 GiB，給 guest 程序的視窗只剩 48 GiB 以下，而且所有程序、所有 vCPU 共用。Android 程序用到 47 位元的位址，所以不能「視窗基底＋位址」原樣對應，要一張區段表（每次存取多一次查表），區段用完要回收。
+- **映射的維護**：r42 開機到 `sys.boot_completed`，guest kernel 改了 146 萬次映射（339 萬個 4 KiB 頁）、解除 79 萬次，主要是 zygote fork 與按需分頁。Mac 上把 guest RAM 的一個 16 KiB 頁映射進視窗約 2.5 µs、第一次觸碰約 1.1 µs（guest RAM 要是 Mach 記憶體物件；用檔案時第一次觸碰約 82 µs，不能用）、解除約 1.4 µs。換算下來每次開機要多花數秒 CPU，而整個開機約 36–44 秒 CPU。
+- **精確的缺頁**：host 的例外要換成 guest 的 page fault，翻譯器要產生 host PC 對 guest PC 的表，存取前要把改過的暫存器寫回。
+- **app 相容**：Android 16 起，只以 4 KiB 對齊的 APK 在 16 KiB 裝置上以相容模式執行，第一次開啟時會出現警告；官方說是過渡方案。
+- **Twoyi 也查軟體 TLB**（見上），它的程式碼精簡是因為 guest 暫存器放在 host 暫存器裡，不是因為直接存取記憶體。
+
+結論：B 做得到，但要區段表、guest RAM 改成 Mach 記憶體物件、16 KiB 設定檔重新加回、缺頁轉換，估計數週；省下的查表成本有一部分會被映射維護吃掉，開機以外（app 穩定執行、映射少變動）才看得到大部分好處。先做 A 的區塊成本（暫存器放 host 暫存器、旗標與 retired 計數、頁面原文改存雜湊、不內聯），做完再量查表在剩下的時間裡占多少，再決定要不要做 B。
+
 ### 驗證與里程碑
 
 | 里程碑 | 內容 | 過關條件 |
@@ -150,4 +163,4 @@
 | 2b 每個區塊的成本（1.1） | 每個區塊自己的後繼欄位取代雜湊表連結、ART JIT 程式碼與翻譯包之間的切換、切換不重設 gadget 的狀態，直到 gadget＋翻譯包在 Mac 上勝過 gadget（exclusive 留在翻譯包與 hang 已在 1.0 修好） | 同上 |
 | 3 iOS 版（1.1） | 側載版嵌入翻譯包（打包與嵌入已完成，預設不打包）；App Store runtime 接上翻譯包、bundle 檢查、release 驗收 | Simulator、實機（裝置檢測的 CPU 與畫面繪製） |
 | 4 擴大 | 依量測加進 boot oat 與更多函式庫 | 實機 |
-| 5 B 的評估 | 16 KiB 頁、每個位址空間的視窗、缺頁處理；和自有 kernel 的設計一起 | Mac 原型 |
+| 5 B 的評估 ✅（2026-11-24） | 16 KiB 頁、host 視窗、缺頁處理；結論見「B 的評估」 | XNU 原始碼、Mac 量測 |
