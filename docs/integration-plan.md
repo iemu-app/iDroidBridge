@@ -23,7 +23,7 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 | Google 服務 | microG |
 | 映像 | 精簡預裝 app；release 記錄本倉庫的版本（GPL 對應原始碼） |
 | 產品 | 品牌：app 名稱、圖示、bundle ID |
-| 效能 | host 層級 AoT：系統映像裡的熱門原生程式碼（libhwui、libc、Mesa 等）在 Mac 上預先翻譯成 iOS 原生碼，簽進 app，執行時取代 gadget（設計見 `aot.md`）。階段 2 量到它在 Mac 上不比 gadget 快，所以 1.0 不帶翻譯包，建議改到 1.1（待確認） |
+| 效能 | host 層級 AoT：系統映像裡的熱門原生程式碼（libc、libart、libhwui、Mesa、boot oat 等）在 Mac 上預先改寫成 iOS 原生碼，簽進 app。自 r51 起用上游 Andarium 1.1 的改寫器（Python 直接改寫 A64，單元翻譯器已移除，見 `aot.md` 的「路線決定」） |
 | 驗證 | app 寫入自己的 `Android/data`、`Android/obb`（✅ Simulator：r34，`/sdcard` 與 `/data` 都是 darwinfs，檔案出現在「檔案」app，擁有者與 SELinux 標籤以 xattr 保存）；實機測試 |
 
 不做：
@@ -142,7 +142,7 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 | 量測：Settings 捲動的 guest 程式碼分佈 | ✅ | RenderThread 每幀約 5.8 ms：Skia 63%、Mesa GL 16%、libc 8%；Java 很少，全面改 `speed` 編譯不是重點 |
 | hwui 改用 Vulkan（skiavk） | ✅ Mac／🟡 iOS | 每幀 CPU 少 19%，p95 16 → 10 ms，冷啟動不變慢；各 app、通知欄、照片選擇器、WebView 畫面與 GL 相同；每個繪圖程序 Skia GPU 暫存多約 10 MB（Venus 配在 host），host 用量多約 50 MB、guest 少約 22 MB。自 r3 起為預設 |
 | 記憶體配置器（scudo 與 jemalloc） | ⚪ | 占 RenderThread 約 4% |
-| host 層級 AoT：libhwui、libc、Mesa 預先翻譯並打包進 app | 🟡 1.1 | 設計見 `aot.md`；階段 0（覆蓋率）✅、階段 1（JIT 的位置無關模式）✅ Mac、階段 2（翻譯包）✅ Mac：200 萬個區塊、1.4 GB、命中 99% 以上，JIT 與 gadget 配翻譯包都能開機，但 gadget＋翻譯包不比 gadget 快（開機 20–31 秒對 17–18 秒，捲動 jank 8–11% 對 1% 以下），1.0 不帶；iOS 的打包與嵌入已完成、預設不打包；1.1 先降低翻譯包 executor 每個區塊的成本 |
+| host 層級 AoT：系統的熱門原生程式碼預先改寫並打包進 app | ✅ Mac、Simulator／🟡 iOS | r51 起用上游 Andarium 1.1 的改寫器，artifact 在建置機上從發布的 release 產生（約 50 個檔案，618 MB）；Mac 上同一映像的開機少用約 30% CPU。早先的翻譯包與單元翻譯器都已移除（`aot.md`） |
 | dex2oat 移到 iOS 端 | ⚪ | 加快大型 app 安裝 |
 | 平台函式庫原生執行（LFI 式） | ⚪ | 研究項目 |
 
@@ -158,6 +158,7 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 | release `idroid-r12`（剪貼簿貼上時才讀、照片進 iOS 相簿、移除 Glimpse） | ✅ | Mac 與 Simulator 全部通過 |
 | iOS runtime framework 重新打包為 ABI 30 | ✅ | runtime API 32（`android_host_data_path`） |
 | Andarium 接受新 release、iOS 實機測試 | 🟡 | 已接受 `idroid-r19`；Mac 上 57 項檢查、Simulator 上以 Andarium 為主機跑過檔案、照片匯出、背景切換、外觀、剪貼簿、照片選擇器、相機、分享、Quick Look、定位、AAC、分享進 Android、原生區塊與 r18→r19 升級（Simulator 的 hwui 改用 GL，因為它沒有 Vulkan）；AppStore 組態 IPA 交給使用者側載，清單只列實機項目，定位、通知、震動、AAC、ClearKey 由測試 app 在畫面上判定（`test-checklist-r19.md`） |
+| release `idroid-r51`（合併上游 Andarium 1.1：AoT、手把、觸覺、溫度、無障礙、快照；vsock 埠重新編號） | 🟡 | Mac 啟動器、Simulator（含大小寫敏感磁碟上 r49 → r51 升級）、Mac 上的 iDroid Emu 都驗證過；IPA（iDroid Emu 1.0 build 16）與 `test-checklist-r51.md` 交給使用者實測。已知：子母畫面持有期間約 19 fps（r41 為 24–25）；`/data` 在資料夾的 guest 暫不提供快照 |
 | microG | ✅ Simulator | microG Services 與 Companion v0.3.18（microG 發布、以 microG 金鑰簽章），build 選項 `PLAY_SERVICES_MICROG`。Companion 原樣放入；Services 以 presigned 匯入（函式庫在 APK 內改為不壓縮並對齊，所有 ABI 都留著：簽章清單少一個檔案 PackageManager 就拒絕，r24 因此沒裝上）。r25：兩個套件都對 `signatures`／`signingInfo` 回報 Google 的憑證，GmsCore 以 arm64 執行、`speed` 預先編譯，設定畫面正常、沒有函式庫載入錯誤 |
 | release 出處記錄本倉庫的版本 | ✅ | `/product/etc/idroid/revision.txt` 記錄本倉庫的 commit（GPL 對應原始碼：Kernarium fork、本倉庫、LineageOS 版本釘選、kernel） |
 | 精簡預裝 app | ✅ | 桌面只剩「檔案」與「設定」；Kernarium 的建置檢查與 target-files 驗證器拒絕移除的套件再出現 |
