@@ -154,6 +154,15 @@
             <meta-data android:name="serviceVersion" android:value="1" />
         </service>
 
+        <service
+            android:name=".GeocodeService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.android.location.service.GeocodeProvider" />
+            </intent-filter>
+            <meta-data android:name="serviceVersion" android:value="1" />
+        </service>
+
         <provider
             android:name=".IncomingProvider"
             android:authorities="org.idroid.host.incoming"

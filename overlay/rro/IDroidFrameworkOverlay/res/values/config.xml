@@ -11,4 +11,9 @@
     <string name="config_gnssLocationProviderPackageName" translatable="false">org.idroid.host</string>
     <bool name="config_enableNetworkLocationOverlay">false</bool>
     <string name="config_networkLocationProviderPackageName" translatable="false">org.idroid.host</string>
+    <!-- The platform's fused provider and the device's geocoder (org.idroid.host), so that
+         no location service starts Play services. -->
+    <bool name="config_enableFusedLocationOverlay">false</bool>
+    <bool name="config_enableGeocoderOverlay">false</bool>
+    <string name="config_geocoderProviderPackageName" translatable="false">org.idroid.host</string>
 </resources>

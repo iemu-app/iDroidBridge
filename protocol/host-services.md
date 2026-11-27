@@ -205,6 +205,16 @@ host 只開共用儲存空間之內的 `path`（不跟隨符號連結、不接�
 
 host 第一次需要定位時（而且在前景）才向使用者要「使用 App 期間」的定位權限；被拒絕時不送 `location.fix`。
 
+### 地理編碼（`geocode`，版本 1）
+
+`org.idroid.host` 是 Android 的地理編碼提供者（`Geocoder`），由裝置的地理編碼回答。guest 一次送一個請求。
+
+| 請求（guest → host） | 回應欄位（`geocode.reply`） |
+|---|---|
+| `geocode`：反查是 `lat`、`lon`；正查是 `name`，可省略的 `bounds`（`[南, 西, 北, 東]`）；兩者都有 `max`（最多幾筆）、`locale`（BCP 47） | `results`：每筆可省略的 `lat`、`lon`、`name`、`thoroughfare`、`subThoroughfare`、`locality`、`subLocality`、`adminArea`、`subAdminArea`、`postalCode`、`countryCode`（ISO 3166-1）、`countryName`、`lines`（地址的每一行）；查不到時是空陣列 |
+
+失敗（沒有網路、被限流）時回應帶 `error`，Android 的 `Geocoder` 回報 IOException。
+
 ### 從裝置分享進 Android（`share.receive`，版本 1）
 
 裝置的 Share Extension（分享面板的「Android」）列出 guest 的分享目標，使用者選一個後，Andarium 把內容送進來。
