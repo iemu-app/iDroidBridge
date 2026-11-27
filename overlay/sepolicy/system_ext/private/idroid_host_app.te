@@ -9,7 +9,7 @@ app_domain(idroid_host_app)
 allow idroid_host_app app_api_service:service_manager find;
 allow idroid_host_app system_api_service:service_manager find;
 
-# The application listens on vsock port 5557 and accepts only the host (CID
+# The application listens on vsock port 5562 and accepts only the host (CID
 # 2). The host's vsock device refuses every connection a guest process opens,
 # so listening is the only direction there is.
 typeattribute idroid_host_app unconstrained_vsock_violators;

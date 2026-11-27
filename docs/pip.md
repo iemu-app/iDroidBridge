@@ -87,7 +87,7 @@ DeviceChecker 的「影片播放」（H.264 1280x720 到 SurfaceView，6 秒，1
 
 - 背景的 GPU 不用「停泊」：iOS 拒絕背景 Metal，host 照舊 hold 所有 GPU 請求，改成讓 guest 在 hold 期間完全不碰 GPU。
 - 時序（`PauseController`）：子母畫面可能開始時（有在播放的 host 影片圖層，iOS 說 possible），Andarium 離開前景時先 hold 顯示、300 毫秒後才 hold GPU，讓 composer 與解碼器在 GPU 被 hold 前看到；回前景時先放 GPU 再放顯示。子母畫面沒開（使用者關了自動子母畫面）或在背景被關掉，guest 照舊暫停。
-- hold 顯示：runtime 連到 composer 的 vsock 5560。連線期間 composer 只留 host 顯示的影片，其餘圖層一律 device occluded（SurfaceFlinger 的 CLIENT 要求也一樣，SurfaceFlinger 只記錄、不阻止），不做 KMS commit、present fence 為空，紀錄改從連線送；它設 `vendor.idroid.display_held`，V4L2 解碼器就不 flush 到 GPU。vsync 由 guest kernel 的 vblank 計時器產生，不需要 commit。host 從 picture index 依 GPU 裝置記下的 backing 位址找畫面，交給 Andarium 的影片 view，子母畫面顯示的就是它。
+- hold 顯示：runtime 連到 composer 的 vsock 5564（2026-11-27 起；原本是 5560，和上游的簡訊服務撞號）。連線期間 composer 只留 host 顯示的影片，其餘圖層一律 device occluded（SurfaceFlinger 的 CLIENT 要求也一樣，SurfaceFlinger 只記錄、不阻止），不做 KMS commit、present fence 為空，紀錄改從連線送；它設 `vendor.idroid.display_held`，V4L2 解碼器就不 flush 到 GPU。vsync 由 guest kernel 的 vblank 計時器產生，不需要 commit。host 從 picture index 依 GPU 裝置記下的 backing 位址找畫面，交給 Andarium 的影片 view，子母畫面顯示的就是它。
 - guest 的程序停止繪圖：host services `pip` → `sys.idroid.drawing` → 每個程序的 `ActivityThread` 呼叫 `HardwareRenderer.setDrawingEnabled`，恢復時重畫每個視窗。直接用 GL 或 Vulkan 的 app（TextureView、遊戲）不在此列，背景時照樣會停。
 - 控制：子母畫面的播放、暫停、跳轉交給 `GuestNowPlaying`，也就是 media session 的 transport controls。
 
@@ -103,7 +103,7 @@ DeviceChecker 的「影片播放」：composer 讀到 capset 版本 3，SurfaceV
 
 Mac 不會收回 GPU，所以測試直接呼叫 `PauseController` 的背景邊（先 hold 顯示、300 毫秒後 hold GPU）與前景邊，DeviceChecker 播範例影片（`HeldDisplayTests`）：
 
-- runtime 連上 composer 的 5560 後約 60–70 毫秒 composer 進入 hold，放開後約 60–80 毫秒恢復；guest 的 app 停止繪圖（`sys.idroid.drawing` 0，放開後 1）。
+- runtime 連上 composer 的 hold 埠 後約 60–70 毫秒 composer 進入 hold，放開後約 60–80 毫秒恢復；guest 的 app 停止繪圖（`sys.idroid.drawing` 0，放開後 1）。
 - hold 期間 DeviceChecker 播完 6 秒，每一幀都顯示，約 24–25 fps（GPU 沒 hold 時 31 fps）；iOS 的影片 view 跟著 composer 的串流更新（3 秒內 15 張不同的畫面）。
 - 找到並修好的：r38 的 runtime 包還連到 vibrator 的 5559（埠號改成 5560 之後沒重新打包）；activity manager 把「重讀屬性」轉給每個程序時，system_server 自己的 `ApplicationThread` 在同一個程序裡被呼叫，看到的是 IDroidHost 而拒絕，例外結束了迴圈，排在後面的程序收不到開關（route p0007 改成以 system 身分轉發）；hold 時 composer 立刻歸還 buffer，解碼器跑得更前面，composer 指名的畫面已經放掉影像（每個 stream 最新 16 張保留影像，直到顯示越過它）。
 - 已知限制：hold 期間解碼器停止（stop）要釋放 buffer，會等 GPU 放開才完成，所以影片結束或切換時，下一段要等回到前景；`vendor.idroid.display_held` 只有解碼器讀得到，測試看 composer 的 log。

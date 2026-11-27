@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Talk to the guest's host services (protocol/host-services.md) from a Mac.
 
-The macOS launcher forwards a loopback port to the guest's vsock port 5557:
+The macOS launcher forwards a loopback port to the guest's vsock port 5562:
 
-    tools/boot_android.py ... --vsock-forward 5557-5557      (in Kernarium)
+    tools/boot_android.py ... --vsock-forward 5562-5562      (in Kernarium)
     tools/host-services-client.py hello
     tools/host-services-client.py clipboard "text for Android"
     tools/host-services-client.py config --night --locales zh-Hant-TW,en-US
@@ -71,8 +71,8 @@ def save_share(header: dict, body: bytes, directory: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--port", type=int, default=5557,
-                        help="the loopback port forwarded to vsock 5557")
+    parser.add_argument("--port", type=int, default=5562,
+                        help="the loopback port forwarded to vsock 5562")
     parser.add_argument("--timeout", type=float, default=10.0)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("hello", help="print the guest's hello")

@@ -4,11 +4,11 @@ guest 裡的 iDroid 主機服務（`org.idroid.host`，原始碼在 `overlay/pac
 
 ## 傳輸
 
-- virtio-vsock stream，guest 監聽 **port 5557**。Kernarium 的 vsock 裝置會拒絕所有由 guest 發起、往 host 的連線；guest 內部的 vsock 只有少數系統 domain 能用（SELinux neverallow，app 一律不行），所以連進來的是 host 或這些系統元件。
+- virtio-vsock stream，guest 監聽 **port 5562**。Kernarium 的 vsock 裝置會拒絕所有由 guest 發起、往 host 的連線；guest 內部的 vsock 只有少數系統 domain 能用（SELinux neverallow，app 一律不行），所以連進來的是 host 或這些系統元件。
 - 同時只有一條連線。新的連線取代舊的，舊連線會被關掉。
 - 連線斷了就是斷了，host 重新連線後重新打招呼。guest 不保留任何待送的訊息。
 
-已使用的 port：5555 adbd、5556 動作感測器、5557 主機服務、5558 AAC 編解碼器（Kernarium 的 Codec2 store）、5559 震動 HAL、5560 composer（host 持有顯示時的圖層清單）。
+已使用的 port：5555 adbd、5556 動作感測器、5557 震動 HAL（上游的觸覺）、5558 遊戲手把、5559 溫度 HAL、5560 簡訊（以上 5557–5560 是上游 Andarium 1.1 的）、5561 指紋、5562 主機服務、5563 AAC 編解碼器（Kernarium 的 Codec2 store）、5564 composer（host 持有顯示時的圖層清單）。
 
 ## 訊框
 

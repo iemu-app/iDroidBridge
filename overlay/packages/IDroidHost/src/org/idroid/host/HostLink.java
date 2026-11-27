@@ -43,13 +43,13 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * The guest end of the host services channel: listens on vsock port 5557,
+ * The guest end of the host services channel: listens on vsock port 5562,
  * keeps the one connection the host has open, and hands each message to the
  * service it names on the main thread.
  */
 final class HostLink {
     static final String TAG = "IDroidHost";
-    static final int PORT = 5557;
+    static final int PORT = 5562;
     static final int VERSION = 1;
     private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "share.receive", "config", "share", "sharesheet", "ime", "open", "media", "photos", "camera", "webview", "nowplaying", "pip"};
 
