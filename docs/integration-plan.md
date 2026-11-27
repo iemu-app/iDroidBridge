@@ -33,6 +33,7 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 1.1：
 - 自有 kernel 取代 UML，App Store 上架。
 - iphotofs。
+- 安全基礎設施：KeyMint、Gatekeeper 移到 host，以 Secure Enclave 與鑰匙圈為根；guest 有 root 也讀不到金鑰、偽造不了認證權杖；使用者可以匯入自己的金鑰、把金鑰認證接到自己的 PKI（設計見 `keystore.md`）。不做外流 keybox。
 - WebView 子資源的 `shouldInterceptRequest`：WKWebView 沒有攔 http(s) 的公開 API，改由 app 內建的本機代理（iOS 17 起的 `WKWebsiteDataStore.proxyConfigurations`）拆開 TLS，逐一問 app；代理用 app 專屬的 CA（安裝時產生，私鑰在鑰匙圈）簽每個網域的憑證，只在 iDroid Emu 自己的 WKWebView 的憑證委派裡接受它，不裝進 iOS 系統，對外連線照常用 iOS 驗證。先做可行性實驗：子資源的憑證是否也交給委派。代價：憑證產生、TLS 與 HTTP/1.1 代理、每條連線多一次 TLS。
 
 ## 架構
@@ -79,6 +80,7 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 
 | 項目 | 狀態 | 說明 |
 |---|---|---|
+| KeyStore 接 iPhone 的安全能力（host 端 KeyMint、Gatekeeper，Secure Enclave 包金鑰，自己的認證 PKI） | 🔵 1.1 | 現在是 guest 內的軟體 KeyMint 與 Gatekeeper，加密根是公開常數；設計見 `keystore.md` |
 | 剪貼簿雙向同步 | ✅ 協定／🟡 iOS | iOS → Android 改成貼上時才讀：切回 Andarium 時只送 offer（不讀內容、不跳詢問），Android 的 app 讀剪貼簿時才向 iOS 要文字，這時 iOS 才問「允許貼上」。Android 端由 Kernarium 的 ClipboardService patch 在前景 app 讀取時解析延後的文字，Compose 等只讀 `getText()` 的 app 也拿得到 |
 | 深色模式、語系、字體大小跟隨 iOS | ✅ Mac（Andarium）／🟡 iOS | Andarium 以 iPad app 在 Mac 上執行時，guest 跟著主機切成淺色、繁體中文 |
 | iOS 鍵盤作為 Android 輸入法 | 🟡 | 組字、自動修正、聽寫、Mac 輸入法；鍵盤高度回報給 Android |
