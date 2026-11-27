@@ -30,6 +30,10 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 - Widevine（Google 專有、只授權給認證廠商；用別台裝置的憑證等於規避 DRM）。
 - 快速啟動（記憶體快照，下次直接進桌面）：評估不可行。桌面時間點的狀態有兩塊存不下來：SurfaceFlinger、SystemUI、桌面與每個 app 的 GPU 狀態在 host 的 Vulkan／Metal 驅動裡，無法序列化；system_server、keystore 等在記憶體裡的 /data 狀態，裝過 app 以後就和硬碟對不上，硬要用會蓋掉較新的資料。能避開這兩者的快照點只剩 SurfaceFlinger 與 /data 之前，省不到開機時間的一成；改以縮短開機時間處理。
 
+1.0.1（設計見 `host-offload.md`）：
+- 推播由 iOS 端維持 FCM 連線，`org.idroid.host` 把訊息送給 app；microG 只在 app 註冊推播時啟動。
+- 網路 shim：拿掉 netd、wpa_supplicant、Wi-Fi HAL、VPN、captive portal 與 PAC，Android 看到一個由 host 決定狀態的網路；保留每個 app 的 INTERNET 權限與 DNS。
+
 1.1：
 - 自有 kernel 取代 UML，App Store 上架。
 - iphotofs。
