@@ -159,6 +159,7 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 | iOS runtime framework 重新打包為 ABI 30 | ✅ | runtime API 32（`android_host_data_path`） |
 | Andarium 接受新 release、iOS 實機測試 | 🟡 | 已接受 `idroid-r19`；Mac 上 57 項檢查、Simulator 上以 Andarium 為主機跑過檔案、照片匯出、背景切換、外觀、剪貼簿、照片選擇器、相機、分享、Quick Look、定位、AAC、分享進 Android、原生區塊與 r18→r19 升級（Simulator 的 hwui 改用 GL，因為它沒有 Vulkan）；AppStore 組態 IPA 交給使用者側載，清單只列實機項目，定位、通知、震動、AAC、ClearKey 由測試 app 在畫面上判定（`test-checklist-r19.md`） |
 | release `idroid-r51`（合併上游 Andarium 1.1：AoT、手把、觸覺、溫度、無障礙、快照；vsock 埠重新編號） | 🟡 | Mac 啟動器、Simulator（含大小寫敏感磁碟上 r49 → r51 升級）、Mac 上的 iDroid Emu 都驗證過；IPA（iDroid Emu 1.0 build 16）與 `test-checklist-r51.md` 交給使用者實測。已知：子母畫面持有期間約 19 fps（r41 為 24–25）；`/data` 在資料夾的 guest 暫不提供快照 |
+| release `idroid-r52`（開機加速第一輪：開機 receiver 與用不到的 daemon、Play 服務改為用到才啟動、地理編碼改由裝置回答、apexd 與 ICU 走 AoT） | 🟡 | Mac 啟動器驗證過，裝置檢測與 r51 相同；IPA（iDroid Emu 1.0 build 18）與 `test-checklist-r52.md` 交給使用者實測。地理編碼的 host 端（MapKit）尚未在實機驗證 |
 | microG | ✅ Simulator | microG Services 與 Companion v0.3.18（microG 發布、以 microG 金鑰簽章），build 選項 `PLAY_SERVICES_MICROG`。Companion 原樣放入；Services 以 presigned 匯入（函式庫在 APK 內改為不壓縮並對齊，所有 ABI 都留著：簽章清單少一個檔案 PackageManager 就拒絕，r24 因此沒裝上）。r25：兩個套件都對 `signatures`／`signingInfo` 回報 Google 的憑證，GmsCore 以 arm64 執行、`speed` 預先編譯，設定畫面正常、沒有函式庫載入錯誤 |
 | release 出處記錄本倉庫的版本 | ✅ | `/product/etc/idroid/revision.txt` 記錄本倉庫的 commit（GPL 對應原始碼：Kernarium fork、本倉庫、LineageOS 版本釘選、kernel） |
 | 精簡預裝 app | ✅ | 桌面只剩「檔案」與「設定」；Kernarium 的建置檢查與 target-files 驗證器拒絕移除的套件再出現 |
