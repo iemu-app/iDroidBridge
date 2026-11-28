@@ -19,7 +19,17 @@ android_app {
     optimize: {
         enabled: false,
     },
-    required: ["privapp_allowlist_org.idroid.host.xml"],
+    required: [
+        "privapp_allowlist_org.idroid.host.xml",
+        "sysconfig_idroid_host.xml",
+    ],
+}
+
+prebuilt_etc {
+    name: "sysconfig_idroid_host.xml",
+    src: "sysconfig_idroid_host.xml",
+    sub_dir: "sysconfig",
+    system_ext_specific: true,
 }
 
 prebuilt_etc {

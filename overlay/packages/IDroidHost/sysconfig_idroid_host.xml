@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<config>
+    <!-- org.idroid.host is the home screen while the user is locked
+         (FallbackHomeActivity), so Settings does not start for it at boot. -->
+    <component-override package="com.android.settings">
+        <component class="com.android.settings.FallbackHome" enabled="false" />
+    </component-override>
+</config>

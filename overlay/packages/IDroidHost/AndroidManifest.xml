@@ -19,6 +19,7 @@
     <uses-permission android:name="android.permission.NETWORK_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.START_ACTIVITIES_FROM_BACKGROUND" />
+    <uses-permission android:name="android.permission.DEVICE_POWER" />
 
     <!-- The share targets the host lists are every application that takes a
          share, user-installed ones included, which package visibility hides
@@ -82,6 +83,26 @@
             <intent-filter>
                 <action android:name="android.media.action.IMAGE_CAPTURE" />
                 <action android:name="android.media.action.VIDEO_CAPTURE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- The home screen until the user is unlocked; Settings' is off
+             (sysconfig_idroid_host.xml). -->
+        <activity
+            android:name=".FallbackHomeActivity"
+            android:label=""
+            android:theme="@android:style/Theme.Wallpaper.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:taskAffinity="org.idroid.host.FallbackHome"
+            android:directBootAware="true"
+            android:permission="android.permission.DEVICE_POWER"
+            android:screenOrientation="nosensor"
+            android:configChanges="keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|locale|layoutDirection|fontScale|density"
+            android:exported="true">
+            <intent-filter android:priority="-1000">
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
