@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// The home screen: every application in one grid, and the recent tasks for
+// the navigation bar's Recents button. It replaces Launcher3.
+android_app {
+    name: "IDroidLauncher",
+    srcs: [
+        "src/**/*.java",
+        "aidl/**/*.aidl",
+    ],
+    aidl: {
+        local_include_dirs: ["aidl"],
+    },
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    platform_apis: true,
+    certificate: "platform",
+    privileged: true,
+    system_ext_specific: true,
+    optimize: {
+        enabled: false,
+    },
+    overrides: [
+        "Launcher3",
+        "Launcher3Go",
+        "Launcher3QuickStep",
+        "Launcher3QuickStepGo",
+    ],
+    required: ["privapp_allowlist_org.idroid.launcher.xml"],
+}
+
+prebuilt_etc {
+    name: "privapp_allowlist_org.idroid.launcher.xml",
+    src: "privapp_allowlist_org.idroid.launcher.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}

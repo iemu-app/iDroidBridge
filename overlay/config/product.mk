@@ -4,6 +4,7 @@
 # this file when the overlay is present at vendor/idroid.
 
 PRODUCT_PACKAGES += \
+    IDroidLauncher \
     IDroidFrameworkOverlay \
     IDroidMediaProviderOverlay \
     IDroidHost \
@@ -14,6 +15,13 @@ PRODUCT_PACKAGES += \
 # Every WebView is the device's web view (IDroidWebView), so LineageOS's
 # Chromium WebView does not ship.
 PRODUCT_PACKAGES_EXCLUDE += webview
+
+# The home screen is IDroidLauncher, with three-button navigation that
+# SystemUI draws (release/aconfig: no taskbar on phones).
+PRODUCT_PACKAGES_EXCLUDE += \
+    Launcher3QuickStep \
+    Launcher3Overlay \
+    NavigationBarModeGesturalOverlay
 
 # What config/idroid.config chooses: Play services, root's manager and the
 # preloaded applications, which are compiled ahead of time in full

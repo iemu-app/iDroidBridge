@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: Apache-2.0
+name: "cp2a"
+aconfig_value_sets: "aconfig_value_set-idroid-cp2a"

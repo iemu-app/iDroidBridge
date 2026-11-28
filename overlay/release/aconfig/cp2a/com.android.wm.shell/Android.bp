@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+aconfig_values {
+    name: "aconfig-values-idroid-cp2a-com.android.wm.shell-all",
+    package: "com.android.wm.shell",
+    srcs: [
+        "*_flag_values.textproto",
+    ],
+}

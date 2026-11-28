@@ -16,4 +16,7 @@
     <bool name="config_enableFusedLocationOverlay">false</bool>
     <bool name="config_enableGeocoderOverlay">false</bool>
     <string name="config_geocoderProviderPackageName" translatable="false">org.idroid.host</string>
+    <!-- The Recents button opens IDroidLauncher's list; there is no swipe-up gesture. -->
+    <string name="config_recentsComponentName" translatable="false">org.idroid.launcher/.RecentsActivity</string>
+    <bool name="config_swipe_up_gesture_setting_available">false</bool>
 </resources>

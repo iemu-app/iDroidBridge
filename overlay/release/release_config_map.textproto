@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# iDroid's contribution to the release configuration: the aconfig values of
+# aconfig/ (aconfig_value_set-idroid-cp2a), after the platform's.
+default_containers: "product"
+default_containers: "system"
+default_containers: "system_ext"
+default_containers: "vendor"

@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# SystemUI draws the navigation bar: the home screen (IDroidLauncher) has no
+# taskbar, which the platform otherwise expects of a phone's launcher.
+flag_value {
+  package: "com.android.wm.shell"
+  name: "enable_taskbar_on_phones"
+  state: DISABLED
+  permission: READ_ONLY
+}
