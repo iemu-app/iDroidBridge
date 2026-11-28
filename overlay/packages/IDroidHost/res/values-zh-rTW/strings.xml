@@ -13,6 +13,7 @@
     <string name="chooser_title">分享</string>
     <string name="photos_account">iOS 照片</string>
     <string name="camera_label">iOS 相機</string>
+    <string name="picker_label">iOS 照片</string>
     <string name="camera_unavailable">目前無法使用相機</string>
     <string name="preview_label">iOS 預覽</string>
     <string name="preview_unavailable">目前無法使用 iOS 預覽</string>

@@ -13,6 +13,7 @@
     <string name="chooser_title">Share</string>
     <string name="photos_account">iOS Photos</string>
     <string name="camera_label">iOS camera</string>
+    <string name="picker_label">iOS photos</string>
     <string name="camera_unavailable">The camera is not available right now</string>
     <string name="preview_label">iOS Preview</string>
     <string name="preview_unavailable">iOS Preview is not available right now</string>

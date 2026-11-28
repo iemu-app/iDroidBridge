@@ -176,6 +176,8 @@ host → guest：
 | `photos.open`：`id` | `handle`、`size`、`mime`。host 先把原檔（必要時從 iCloud 下載）寫成暫存檔 |
 | `photos.read`：`handle`、`offset`、`length` | body 是那一段資料 |
 | `photos.close`：`handle` | （無回應）host 刪掉暫存檔 |
+| `photos.pick`：`max`（最多幾個，0 表示不限）、`filter`（`images`、`videos`、`any`） | `picked`：每筆 `handle`、`size`、`mime`、`name`，依挑選的順序；取消時是空陣列。host 開裝置自己的照片選擇器（不需要照片權限），把挑中的項目以最相容的格式（JPEG、H.264）寫成暫存檔，guest 以 `photos.read`／`photos.close` 取用。host 的 hello 列出 `photos.pick` 時才有 |
+| `photos.dismiss`：`req` | （無回應）呼叫的 app 先離開了，host 關掉還開著的選擇器 |
 
 host → guest：`{"t": "photos.changed"}`，照片庫有變動，guest 請 MediaProvider 重新同步。
 
