@@ -3,7 +3,10 @@ package org.idroid.launcher;
 
 import android.app.Activity;
 import android.app.ActivityOptions;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.LauncherActivityInfo;
 import android.content.pm.LauncherApps;
@@ -38,6 +41,10 @@ import java.util.List;
  * LauncherApps. The icons load as the activity is created, so its first
  * frame already shows them. A long press offers the application's info and,
  * for one the person installed, its removal.
+ *
+ * It runs before the user is unlocked (direct boot), when LauncherApps
+ * already lists every application. An application tapped before the unlock,
+ * which follows within a second, opens once the user is unlocked.
  */
 public final class HomeActivity extends Activity {
     private static final int CELL_DP = 88;
@@ -46,6 +53,21 @@ public final class HomeActivity extends Activity {
     private LauncherApps mLauncherApps;
     private GridView mGrid;
     private final Apps mApps = new Apps();
+    private Entry mPending;
+    private Rect mPendingBounds;
+    private Bundle mPendingOptions;
+    private boolean mWaitingForUnlock;
+    private final BroadcastReceiver mUnlocked = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            stopWaitingForUnlock();
+            reload();
+            if (mPending != null) {
+                start(mPending, mPendingBounds, mPendingOptions);
+                mPending = null;
+            }
+        }
+    };
     private final LauncherApps.Callback mChanges = new LauncherApps.Callback() {
         @Override
         public void onPackageRemoved(String packageName, UserHandle user) {
@@ -109,14 +131,30 @@ public final class HomeActivity extends Activity {
         });
         setContentView(mGrid);
         columns(getResources().getConfiguration());
+        UserManager users = getSystemService(UserManager.class);
+        if (!users.isUserUnlocked()) {
+            registerReceiver(mUnlocked, new IntentFilter(Intent.ACTION_USER_UNLOCKED),
+                    RECEIVER_EXPORTED);
+            mWaitingForUnlock = true;
+            // Unlocked while the receiver was being registered: nothing to wait for.
+            if (users.isUserUnlocked()) stopWaitingForUnlock();
+        }
         reload();
         mLauncherApps.registerCallback(mChanges);
     }
 
     @Override
     protected void onDestroy() {
+        stopWaitingForUnlock();
         mLauncherApps.unregisterCallback(mChanges);
         super.onDestroy();
+    }
+
+    private void stopWaitingForUnlock() {
+        if (mWaitingForUnlock) {
+            unregisterReceiver(mUnlocked);
+            mWaitingForUnlock = false;
+        }
     }
 
     @Override
@@ -161,6 +199,16 @@ public final class HomeActivity extends Activity {
         Rect bounds = new Rect(origin[0], origin[1], origin[0] + view.getWidth(), origin[1] + view.getHeight());
         Bundle options = ActivityOptions.makeClipRevealAnimation(view, 0, 0, view.getWidth(), view.getHeight())
                 .toBundle();
+        if (mWaitingForUnlock) {
+            mPending = entry;
+            mPendingBounds = bounds;
+            mPendingOptions = options;
+            return;
+        }
+        start(entry, bounds, options);
+    }
+
+    private void start(Entry entry, Rect bounds, Bundle options) {
         mLauncherApps.startMainActivity(entry.info.getComponentName(), entry.info.getUser(), bounds, options);
     }
 

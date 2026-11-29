@@ -15,8 +15,9 @@ import android.os.SystemClock;
 import android.os.UserManager;
 
 /**
- * The home screen while the user is still locked: the launcher cannot run
- * before its storage is unlocked, so the wallpaper shows until then and this
+ * The home screen while the user is still locked and the home the person chose
+ * cannot run before its storage is unlocked (iDroid's own launcher can, and
+ * the system then starts it instead): the wallpaper shows until then and this
  * activity leaves once the user is unlocked and a real home is there. It
  * replaces Settings' FallbackHome, which started Settings at every boot only
  * for this; the host services process is running from the boot's start.
