@@ -19,4 +19,6 @@
     <string name="preview_unavailable">目前無法使用 iOS 預覽</string>
     <string name="preview_unsupported">iOS 無法預覽這個檔案</string>
     <string name="preview_failed">無法開啟這個檔案</string>
+    <string name="speech_label">iOS 語音</string>
+    <string name="link_label">在 iOS 開啟</string>
 </resources>

@@ -51,7 +51,7 @@ final class HostLink {
     static final String TAG = "IDroidHost";
     static final int PORT = 5562;
     static final int VERSION = 1;
-    private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "share.receive", "config", "share", "sharesheet", "ime", "open", "media", "photos", "camera", "webview", "nowplaying", "pip"};
+    private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "share.receive", "config", "share", "sharesheet", "ime", "open", "media", "photos", "camera", "webview", "nowplaying", "pip", "speech"};
 
     private static HostLink sInstance;
 
@@ -237,6 +237,11 @@ final class HostLink {
                     if (waiting != null) waiting.complete(frame);
                     continue;
                 }
+                // The synthesis thread waits for these; the main thread need not pass them on.
+                if (frame.type().equals("speech.data") || frame.type().equals("speech.done")) {
+                    HostSpeech.deliver(frame);
+                    continue;
+                }
                 mMain.post(() -> dispatch(frame));
             }
         } catch (IOException e) {
@@ -253,6 +258,7 @@ final class HostLink {
             mMain.post(ChooserActivity::hostLost);
             LocationBridge.get().hostLost();
             DrawingBridge.hostDisconnected();
+            HostSpeech.hostLost();
             IOException gone = new IOException("the host went away");
             for (CompletableFuture<Frame> waiting : mPending.values()) waiting.completeExceptionally(gone);
         }
@@ -279,6 +285,7 @@ final class HostLink {
                     if (offered.contains("notifications")) NotificationBridge.hostConnected();
                     if (offered.contains("share.receive")) mShares.hostConnected();
                     if (offered.contains("webview")) WebViewRelay.hostConnected(this);
+                    if (offered.contains("speech")) SpeechVoices.get(mContext).refresh();
                     // The host connects early in the boot, before the user's storage
                     // (preferences, MediaProvider) is there.
                     whenUnlocked(() -> {
@@ -336,6 +343,9 @@ final class HostLink {
                     break;
                 case "open.result":
                     BrowserActivity.deliver(mContext, frame.header.optString("url", ""));
+                    break;
+                case "speech.changed":
+                    SpeechVoices.get(mContext).refresh();
                     break;
                 default:
                     if (frame.type().startsWith("ime.")) HostKeyboard.apply(frame);

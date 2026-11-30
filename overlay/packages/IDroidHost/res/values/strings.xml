@@ -19,4 +19,6 @@
     <string name="preview_unavailable">iOS Preview is not available right now</string>
     <string name="preview_unsupported">iOS cannot preview this file</string>
     <string name="preview_failed">The file could not be opened</string>
+    <string name="speech_label">iOS speech</string>
+    <string name="link_label">Open on iOS</string>
 </resources>

@@ -16,6 +16,8 @@ guest 只留 Android 框架的介面（provider、service、HAL 的形狀），�
 | 生物辨識 | LocalAuthentication | 指紋 HAL |
 | 相機、照片、Quick Look、分享、剪貼簿 | AVFoundation、PhotoKit、QuickLook、分享表單、UIPasteboard | `org.idroid.host` |
 | 網路連線、時間、時區 | host sockets、系統時鐘 | kernel、`kernarium_time_zone` |
+| 文字轉語音 | AVSpeechSynthesizer（系統語音） | `org.idroid.host` 的 TTS 引擎 `HostSpeech` |
+| 簡訊、電話、郵件連結 | UIApplication.open | `org.idroid.host` 的 `LinkActivity` |
 
 ## 推播（FCM），1.0.1
 
@@ -45,7 +47,6 @@ guest 的連線本來就經 host sockets 由 iOS 路由，guest 裡的網路堆�
 
 | 功能 | iOS 端 | guest 端 | guest 省下的 |
 |---|---|---|---|
-| 文字轉語音 | AVSpeechSynthesizer（系統語音） | TTS 引擎 | eSpeakNG |
 | 語音辨識 | Speech | `RecognitionService` | — |
 | 拼字檢查 | UITextChecker | `SpellCheckerService` | — |
 | 列印 | AirPrint（UIPrintInteractionController） | `PrintService` | BuiltInPrintService、PrintRecommendationService |

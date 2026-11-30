@@ -8,7 +8,7 @@ guest 裡的 iDroid 主機服務（`org.idroid.host`，原始碼在 `overlay/pac
 - 同時只有一條連線。新的連線取代舊的，舊連線會被關掉。
 - 連線斷了就是斷了，host 重新連線後重新打招呼。guest 不保留任何待送的訊息。
 
-已使用的 port：5555 adbd、5556 動作感測器、5557 震動 HAL（上游的觸覺）、5558 遊戲手把、5559 溫度 HAL、5560 簡訊（以上 5557–5560 是上游 Andarium 1.1 的）、5561 指紋、5562 主機服務、5563 AAC 編解碼器（Kernarium 的 Codec2 store）、5564 composer（host 持有顯示時的圖層清單）。
+已使用的 port：5555 adbd、5556 動作感測器、5557 震動 HAL（上游的觸覺）、5558 遊戲手把、5559 溫度 HAL（以上 5557–5559 是上游 Andarium 1.1 的）、5561 指紋、5562 主機服務、5563 AAC 編解碼器（Kernarium 的 Codec2 store）、5564 composer（host 持有顯示時的圖層清單）。
 
 ## 訊框
 
@@ -105,7 +105,7 @@ guest → host：`{"t": "share.dismiss", "session": 7}`，Android 端先結束�
 
 ### 輸入法（`ime`，版本 1）
 
-guest 的 `HostKeyboard`（Android 輸入法服務）把 Android 的編輯框接到 iOS 的鍵盤。host 在 `hello` 宣告 `ime` 時，guest 會在第一次連線時把它設成預設輸入法，之後尊重使用者在 Android 裡的選擇。
+guest 的 `HostKeyboard`（Android 輸入法服務）把 Android 的編輯框接到 iOS 的鍵盤。它是映像唯一的輸入法，也是預設的輸入法（`method.xml` 的 `isDefault`）；host 在 `hello` 宣告 `ime` 時，guest 在第一次連線時再確認它已啟用、已選為預設，之後尊重使用者在 Android 裡的選擇。
 
 文字位置一律以 UTF-16 code unit 計算。`seq` 是 host 每次編輯遞增的序號；guest 回報時附上它最後套用的 `seq`，host 收到比自己最後送出的還舊的回報就忽略，因為那時還有編輯在路上。
 
@@ -150,6 +150,19 @@ host → guest：
 ```
 
 登入完成時 host 送回 redirect 網址，guest 用 `ACTION_VIEW` 交給接這個 scheme 的 Android app。使用者取消就什麼都不送。
+
+### 簡訊、電話與郵件（`link`，版本 1）
+
+映像裡沒有簡訊、電話與郵件 app。`org.idroid.host` 的 `LinkActivity` 接下 sms:、smsto:、mms:、mmsto:、mailto: 的 `ACTION_SENDTO`／`ACTION_VIEW` 與 tel: 的 `ACTION_DIAL`／`ACTION_VIEW`（沒有號碼的 `ACTION_DIAL` 當成 `tel:`），交給 host 後立刻結束。`ACTION_CALL` 不接（映像沒有 `CALL_PHONE`）。
+
+guest → host：
+
+```json
+{"t": "link", "url": "smsto:+15551234", "body": "…", "subject": "…",
+ "to": ["a@example.org"], "cc": ["…"], "bcc": ["…"]}
+```
+
+`url` 是 Android 的 URI 原樣，其他欄位都可省略：`body` 是 `sms_body` 或 `EXTRA_TEXT`，`subject` 是 `EXTRA_SUBJECT`，`to`、`cc`、`bcc` 是 `EXTRA_EMAIL`、`EXTRA_CC`、`EXTRA_BCC`。host 把它們併成 iOS 認得的網址（簡訊 `sms:號碼&body=…`，多個收件人時 `sms:/open?addresses=…&body=…`；郵件 `mailto:收件人?cc=…&bcc=…&subject=…&body=…`；extra 優先於 URI 自己的欄位，收件人合併），在前景時開啟裝置的「訊息」、「電話」或「郵件」，撥號前 iOS 會先問使用者。裝置開不了（例如 Simulator）或 Andarium 不在前景時，host 只記錄下來，不回應。
 
 ### 共用儲存空間的變更（`media`，版本 1）
 
@@ -347,3 +360,22 @@ Android 的 WebView 由裝置的 web view 顯示（`docs/webview.md`）。WebVie
 | `webview.longpress.answer` | guest → host | `req`、`handled` | app 處理了就不顯示裝置的選單；host 最多等 1 秒 |
 
 host 重新連上時，guest 為每個還在的 WebView 再送一次 `webview.create`，provider 重送設定、JS 物件、文件開始腳本與 listener 並重新載入目前的網址，`WebViewRelay` 也重新要求 cookie。
+
+### 文字轉語音（`speech`，版本 1）
+
+`org.idroid.host` 的 `HostSpeech`（`TextToSpeechService`）是 Android 唯一的文字轉語音引擎，語音與合成都是裝置的 `AVSpeechSynthesizer`。音訊以 PCM 交給 Android 的 `SynthesisCallback`，所以 `speak()` 經 Android 自己的音訊播放，`synthesizeToFile()` 也寫得出檔案。
+
+| `t` | 方向 | 欄位 | 意義 |
+|---|---|---|---|
+| `speech.voices` | guest → host | `req` | 要裝置的語音清單，以 `speech.reply` 回應 |
+| `speech.reply` | host → guest | `req`、`voices`：`id`（`AVSpeechSynthesisVoice.identifier`，也是 Android `Voice` 的名稱）、`name`、`lang`（BCP 47）、`quality`（Android 的 `Voice.QUALITY_*`：300、400、500） | 不含 novelty 語音與使用者的 Personal Voice。依偏好排序：一個語言或 locale 的第一個語音就是它的預設（裝置為這個語言選的語音在前，其次品質高的） |
+| `speech.changed` | host → guest | | 裝置的語音變了（下載或刪除），guest 重新要清單 |
+| `speech.speak` | guest → host | `id`、`rate`、`pitch`（Android 的值，100 是正常）、可省略的 `voice`（語音的 `id`）、`lang`（BCP 47）；body 是 UTF-8 的文字 | 合成一段話。host 依序以 `voice`、`lang` 的完整標籤、`lang` 的語言挑語音，都沒有時用裝置的預設語音；`rate` 以對數換成 `AVSpeechUtterance.rate`（0.5 是正常，每加倍加 0.25，限制在 0…1），`pitch` 換成 `pitchMultiplier`（限制在 0.5…2） |
+| `speech.data` | host → guest | `id`、`hz`（取樣率，目前一律 24000）；body 是 16-bit little-endian 單聲道 PCM，一段最多 8 KiB | 依序送出的音訊 |
+| `speech.ack` | guest → host | `id`、`bytes` | guest 已交給 Android 的位元組總數。host 送出而還沒確認的音訊最多 2 秒，其餘留在 host |
+| `speech.done` | host → guest | `id`、可省略的 `error` | 音訊都送完了；有 `error` 是合成失敗 |
+| `speech.stop` | guest → host | `id` | Android 停止這段話（`onStop`），或 guest 不再等：host 停止合成，之後不再送這個 `id` 的訊息 |
+
+同時只合成一段話，新的 `speech.speak` 取代還沒合成完的那段。guest 把清單存在 device-protected storage，開機後 host 還沒連上也知道有哪些語言；每次連線與 `speech.changed` 時重新要。沒有提供 `speech` 的 host 或 host 斷線時，合成立刻失敗（`ERROR_SERVICE`）；host 10 秒內沒送來下一段時，guest 送 `speech.stop`，合成失敗（`ERROR_SYNTHESIS`）。
+
+引擎的 activity（`SpeechDataActivity`）：`CHECK_TTS_DATA` 回 `CHECK_VOICE_DATA_PASS` 與清單裡每個 locale（ISO 639-2 加 3166 alpha-3，如 `eng-USA`；一個語音都沒有時回 `CHECK_VOICE_DATA_FAIL`），`GET_SAMPLE_TEXT` 回英文、中文、日文的範例句（其他語言回 `LANG_NOT_SUPPORTED`，呼叫者改用自己的），`INSTALL_TTS_DATA` 直接結束。
