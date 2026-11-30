@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- The input method framework reads isDefault as a resource: a literal is ignored. -->
+    <bool name="host_keyboard_is_default">true</bool>
+</resources>

@@ -2,10 +2,12 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
     android:supportsSwitchingToNextInputMethod="false"
-    android:isDefault="true">
+    android:isDefault="@bool/host_keyboard_is_default">
     <subtype
         android:label="@string/keyboard_subtype"
         android:imeSubtypeMode="keyboard"
+        android:imeSubtypeLocale="en_US"
+        android:languageTag="en-US"
         android:isAsciiCapable="true"
         android:overridesImplicitlyEnabledSubtype="true" />
 </input-method>
