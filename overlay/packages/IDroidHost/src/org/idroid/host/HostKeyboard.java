@@ -51,7 +51,13 @@ public final class HostKeyboard extends InputMethodService {
         return sRunning;
     }
 
-    /** Makes this the default input method once per guest, when a host offers its keyboard. */
+    /**
+     * This is the image's only input method and its default (method.xml's
+     * isDefault), which Android enables and selects by itself. Once per
+     * guest, when a host offers its keyboard, this makes sure it is enabled
+     * and selected, for settings that name another; the person's own choice
+     * in Android stands after that.
+     */
     static void selectOnce(Context context) {
         SharedPreferences preferences =
                 context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
