@@ -15,4 +15,13 @@ public final class WebViewChromiumFactoryProviderForT {
     public static WebViewFactoryProvider create(WebViewDelegate delegate) {
         return new org.idroid.webview.Factory(delegate);
     }
+
+    /**
+     * What the WebView zygote, which forks a multiprocess provider's renderer
+     * processes, calls to load what they share. This provider's WebViews are
+     * the device's and start no renderer, so there is nothing to load.
+     */
+    public static boolean preloadInZygote() {
+        return true;
+    }
 }

@@ -30,7 +30,10 @@ import java.io.ByteArrayOutputStream;
  * group summaries stay Android's own. The framework grants this listener
  * access as it first sets notifications up (config_defaultListenerAccessPackages);
  * data older than the listener has none, so it grants itself as the host
- * connects.
+ * connects. The framework binds it only when this process asks: binding it
+ * itself, as the system server starts its services, would start this
+ * persistent process before storage can say how to mount its storage, and
+ * the start would fail.
  */
 public final class NotificationBridge extends NotificationListenerService {
     private static final int ICON_PIXELS = 96;
@@ -59,6 +62,20 @@ public final class NotificationBridge extends NotificationListenerService {
         if (!manager.isNotificationListenerAccessGranted(listener)) {
             manager.setNotificationListenerAccessGranted(listener, true, false);
             Log.i(HostLink.TAG, "notifications: listener access granted");
+        }
+        requestBind(context);
+    }
+
+    /**
+     * Asks the framework to bind this listener (the manifest turns its own
+     * binding off). It binds one with access and does nothing for one it has
+     * bound already.
+     */
+    static void requestBind(Context context) {
+        try {
+            requestRebind(new ComponentName(context, NotificationBridge.class));
+        } catch (RuntimeException e) {
+            Log.w(HostLink.TAG, "notifications: " + e);
         }
     }
 

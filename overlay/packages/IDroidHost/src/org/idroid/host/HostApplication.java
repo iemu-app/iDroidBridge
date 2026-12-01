@@ -8,6 +8,7 @@ public final class HostApplication extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        NotificationBridge.requestBind(this);
         HostLink.get(this).start();
     }
 }

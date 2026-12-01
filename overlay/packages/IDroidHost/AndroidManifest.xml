@@ -216,6 +216,9 @@
             </intent-filter>
         </activity>
 
+        <!-- The process asks the framework to bind the listener as it starts
+             (NotificationBridge.requestBind) instead of being bound while the
+             system server starts its services. -->
         <service
             android:name=".NotificationBridge"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
@@ -223,6 +226,9 @@
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
+            <meta-data
+                android:name="android.service.notification.default_autobind_listenerservice"
+                android:value="false" />
         </service>
 
         <service
