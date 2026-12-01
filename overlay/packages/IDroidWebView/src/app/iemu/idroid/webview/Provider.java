@@ -550,6 +550,10 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
         } finally {
             mApplyingScroll = false;
         }
+        // The view's display list holds the scroll it was drawn with, and the
+        // SurfaceView's translation applies at once: without a redraw in the
+        // same frame the region, and the device's page with it, moves by the scroll.
+        mWebView.invalidate();
     }
 
     @Override
