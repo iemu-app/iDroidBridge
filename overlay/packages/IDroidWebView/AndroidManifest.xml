@@ -17,5 +17,11 @@
         <meta-data
             android:name="com.android.webview.WebViewLibrary"
             android:value="libidroidwebview.so" />
+        <!-- The provider starts no renderer process and its library is small: the
+             system writes no RELRO file of it and starts no WebView zygote ahead
+             (route p0007). -->
+        <meta-data
+            android:name="com.android.webview.PrepareRelroAndZygote"
+            android:value="false" />
     </application>
 </manifest>
