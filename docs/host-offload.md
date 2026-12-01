@@ -8,16 +8,16 @@ guest 只留 Android 框架的介面（provider、service、HAL 的形狀），�
 
 | 功能 | iOS 端 | guest 端 |
 |---|---|---|
-| WebView | WKWebView | `org.idroid.webview` |
+| WebView | WKWebView | `app.iemu.idroid.webview` |
 | 影片編解碼、AAC | VideoToolbox、AudioToolbox | Codec2 HAL |
-| 定位、地理編碼 | Core Location、MapKit | `org.idroid.host` 的 "gps"、"network" 提供者與 `Geocoder` |
+| 定位、地理編碼 | Core Location、MapKit | `app.iemu.idroid.host` 的 "gps"、"network" 提供者與 `Geocoder` |
 | 鍵盤 | iOS 鍵盤 | `HostKeyboard` |
-| 通知、正在播放、子母畫面 | UserNotifications、MediaPlayer、AVKit | `org.idroid.host` |
+| 通知、正在播放、子母畫面 | UserNotifications、MediaPlayer、AVKit | `app.iemu.idroid.host` |
 | 生物辨識 | LocalAuthentication | 指紋 HAL |
-| 相機、照片、Quick Look、分享、剪貼簿 | AVFoundation、PhotoKit、QuickLook、分享表單、UIPasteboard | `org.idroid.host` |
+| 相機、照片、Quick Look、分享、剪貼簿 | AVFoundation、PhotoKit、QuickLook、分享表單、UIPasteboard | `app.iemu.idroid.host` |
 | 網路連線、時間、時區 | host sockets、系統時鐘 | kernel、`kernarium_time_zone` |
-| 文字轉語音 | AVSpeechSynthesizer（系統語音） | `org.idroid.host` 的 TTS 引擎 `HostSpeech` |
-| 簡訊、電話、郵件連結 | UIApplication.open | `org.idroid.host` 的 `LinkActivity` |
+| 文字轉語音 | AVSpeechSynthesizer（系統語音） | `app.iemu.idroid.host` 的 TTS 引擎 `HostSpeech` |
+| 簡訊、電話、郵件連結 | UIApplication.open | `app.iemu.idroid.host` 的 `LinkActivity` |
 
 ## 推播（FCM），1.0.1
 
@@ -25,10 +25,10 @@ guest 只留 Android 框架的介面（provider、service、HAL 的形狀），�
 - **guest 端**：
   - 註冊（`FirebaseMessaging.getToken`，送給 `com.google.android.gms` 的 REGISTER）仍由 microG 處理，microG 只在 app 第一次註冊時啟動。
   - microG 的推播連線（`gcm.TriggerReceiver`、McsService）關掉。
-  - `org.idroid.host` 從 microG 取得 check-in 的 android ID 與 security token 交給 iOS 端，訊息到達時由它發 `com.google.android.c2dm.intent.RECEIVE` 給目標 app。`com.google.android.c2dm.permission.SEND` 是 `signature|privileged`，privileged 的 `org.idroid.host` 在允許清單裡加上它就能發。
+  - `app.iemu.idroid.host` 從 microG 取得 check-in 的 android ID 與 security token 交給 iOS 端，訊息到達時由它發 `com.google.android.c2dm.intent.RECEIVE` 給目標 app。`com.google.android.c2dm.permission.SEND` 是 `signature|privileged`，privileged 的 `app.iemu.idroid.host` 在允許清單裡加上它就能發。
 - **背景**：iOS 不讓 app 在背景維持 socket。要在 iDroid 沒在跑時收到推播，需要一個代為維持 MCS 連線、以 APNs 喚醒 iDroid Emu 的中繼（可自架），iOS 的通知擴充把訊息顯示成通知，點開後送進 Android app。
 - **待查證**：
-  - microG 的 settings provider 能不能讓 `org.idroid.host` 讀到 check-in 資料（權限）。
+  - microG 的 settings provider 能不能讓 `app.iemu.idroid.host` 讀到 check-in 資料（權限）。
   - persistent ID 與選擇性 ack 的處理。
   - 只在前景時收、背景時改走中繼，兩者怎麼交接。
 

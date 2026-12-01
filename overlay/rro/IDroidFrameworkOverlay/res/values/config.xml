@@ -1,22 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <resources>
-    <string name="config_chooserActivity" translatable="false">org.idroid.host/.ChooserActivity</string>
+    <string name="config_chooserActivity" translatable="false">app.iemu.idroid.host/.ChooserActivity</string>
     <!-- The device's location serves Android's "gps" and "network" providers, through
-         org.idroid.host, without a GNSS HAL. -->
-    <!-- Android's notifications go to the device through org.idroid.host. -->
-    <string name="config_defaultListenerAccessPackages" translatable="false">org.idroid.host</string>
+         app.iemu.idroid.host, without a GNSS HAL. -->
+    <!-- Android's notifications go to the device through app.iemu.idroid.host. -->
+    <string name="config_defaultListenerAccessPackages" translatable="false">app.iemu.idroid.host</string>
     <bool name="config_useGnssHardwareProvider">false</bool>
     <bool name="config_enableGnssLocationOverlay">false</bool>
-    <string name="config_gnssLocationProviderPackageName" translatable="false">org.idroid.host</string>
+    <string name="config_gnssLocationProviderPackageName" translatable="false">app.iemu.idroid.host</string>
     <bool name="config_enableNetworkLocationOverlay">false</bool>
-    <string name="config_networkLocationProviderPackageName" translatable="false">org.idroid.host</string>
-    <!-- The platform's fused provider and the device's geocoder (org.idroid.host), so that
+    <string name="config_networkLocationProviderPackageName" translatable="false">app.iemu.idroid.host</string>
+    <!-- The platform's fused provider and the device's geocoder (app.iemu.idroid.host), so that
          no location service starts Play services. -->
     <bool name="config_enableFusedLocationOverlay">false</bool>
     <bool name="config_enableGeocoderOverlay">false</bool>
-    <string name="config_geocoderProviderPackageName" translatable="false">org.idroid.host</string>
+    <string name="config_geocoderProviderPackageName" translatable="false">app.iemu.idroid.host</string>
     <!-- The Recents button opens IDroidLauncher's list; there is no swipe-up gesture. -->
-    <string name="config_recentsComponentName" translatable="false">org.idroid.launcher/.RecentsActivity</string>
+    <string name="config_recentsComponentName" translatable="false">app.iemu.idroid.launcher/.RecentsActivity</string>
     <bool name="config_swipe_up_gesture_setting_available">false</bool>
 </resources>

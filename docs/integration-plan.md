@@ -31,7 +31,7 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 - 快速啟動（記憶體快照，下次直接進桌面）：評估不可行。桌面時間點的狀態有兩塊存不下來：SurfaceFlinger、SystemUI、桌面與每個 app 的 GPU 狀態在 host 的 Vulkan／Metal 驅動裡，無法序列化；system_server、keystore 等在記憶體裡的 /data 狀態，裝過 app 以後就和硬碟對不上，硬要用會蓋掉較新的資料。能避開這兩者的快照點只剩 SurfaceFlinger 與 /data 之前，省不到開機時間的一成；改以縮短開機時間處理。
 
 1.0.1（設計見 `host-offload.md`）：
-- 推播由 iOS 端維持 FCM 連線，`org.idroid.host` 把訊息送給 app；microG 只在 app 註冊推播時啟動。
+- 推播由 iOS 端維持 FCM 連線，`app.iemu.idroid.host` 把訊息送給 app；microG 只在 app 註冊推播時啟動。
 - 網路 shim：拿掉 netd、wpa_supplicant、Wi-Fi HAL、VPN、captive portal 與 PAC，Android 看到一個由 host 決定狀態的網路；保留每個 app 的 INTERNET 權限與 DNS。
 
 1.1：
@@ -47,7 +47,7 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 | guest kernel | Kernarium `kernel/`，UML Linux 6.18 | darwinfs、host sockets、鏡像主機網路（`hostlink0`），bridge ABI 31 |
 | iOS runtime | Kernarium `darwin/`、`Kernarium/Runtime` | runtime API 31：boot request 選擇 host sockets 與共用儲存空間目錄 |
 | iOS app | Kernarium `Andarium/` | `HostServices`、`GuestTextInputView`、`SharedStorageWatcher`、儲存模型 |
-| Android 映像 | Kernarium `android/lineage-24` 加本倉庫 `overlay/`（`vendor/idroid`） | `org.idroid.host`、SELinux、init 腳本 |
+| Android 映像 | Kernarium `android/lineage-24` 加本倉庫 `overlay/`（`vendor/idroid`） | `app.iemu.idroid.host`、SELinux、init 腳本 |
 | 主機服務通道 | vsock port 5562 | 協定見 `../protocol/host-services.md` |
 
 ## 項目與狀態
@@ -135,7 +135,7 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 | 階段 | 狀態 | 內容 |
 |---|---|---|
 | W1 原生 layer | ✅ Mac／Simulator | drm_hwcomposer 把帶 KHOL id 的 sideband 層挖成透明洞、每幀經 virtio-gpu 私有 context 把位置送給 host；host 保留 alpha、在同一個 Core Animation 交易裡把 app 的 view 放在洞下、洞內的觸控交給該 view（runtime API 33）。Simulator 上以測試 app 確認：捲動時對齊、標題列與對話框（含變暗層）蓋在上面、洞內觸控給 iOS view、洞上的 Android 按鈕仍可按、離開 app 後移除；實機的 Metal 直接呈現路徑待測 |
-| W2 最小 provider | ✅ Simulator | `org.idroid.webview` 實作 WebViewFactoryProvider／WebViewProvider，經 IDroidHost 的 `WebViewRelay` 與主機服務 `webview` 交給 Andarium 的 `GuestWebViews`（每個 app 一份 WKWebsiteDataStore）。r23 起是預設 provider（清單放在 system_ext 的 overlay，蓋過 LineageOS 在 product 的清單）。Simulator 驗證：頁面在 WebView 的區域裡由 WKWebView 顯示、連結觸控、`shouldOverrideUrlLoading`（app 接手的連結不前往）、`onPageStarted`／`onPageFinished`（含標題）、`onReceivedTitle`、`evaluateJavascript`、Android 返回鍵回上一頁；HTML 頁以 `loadSimulatedRequest` 載入才會進上一頁清單 |
+| W2 最小 provider | ✅ Simulator | `app.iemu.idroid.webview` 實作 WebViewFactoryProvider／WebViewProvider，經 IDroidHost 的 `WebViewRelay` 與主機服務 `webview` 交給 Andarium 的 `GuestWebViews`（每個 app 一份 WKWebsiteDataStore）。r23 起是預設 provider（清單放在 system_ext 的 overlay，蓋過 LineageOS 在 product 的清單）。Simulator 驗證：頁面在 WebView 的區域裡由 WKWebView 顯示、連結觸控、`shouldOverrideUrlLoading`（app 接手的連結不前往）、`onPageStarted`／`onPageFinished`（含標題）、`onReceivedTitle`、`evaluateJavascript`、Android 返回鍵回上一頁；HTML 頁以 `loadSimulatedRequest` 載入才會進上一頁清單 |
 | W3 完整 API | 🟡 | ✅ Simulator：JS interface（只有標了 `@JavascriptInterface` 的方法、在 JavaBridge 執行緒）、`CookieManager` 雙向；app 自己的檔案與 `shouldInterceptRequest`（`guest-` scheme 經 WKURLSchemeHandler 向 guest 要內容：`file:///android_asset/`、`android_res`、`content:`、WebViewAssetLoader／Capacitor／Cordova 式的自服務 origin）；`postUrl`、`saveState`／`restoreState`（`loadData` 的頁面超過 128K 字元不存）；AndroidX WebKit 的 glue（版本號 140）、`DOCUMENT_START_SCRIPT`、`WEB_MESSAGE_LISTENER`；超過 binder 交易大小（約 1 MiB）的值雙向分段（`IDroidPieces`；DuckDuckGo 1.6 MB 的隱私腳本因此能跑，GPC 生效）；`onPageStarted` 在新文件生效時才送。r33 ✅ Simulator：`createWebMessageChannel`／`postWebMessage`、`onConsoleMessage`、`onReceivedHttpError`（只有框架的文件）、捲動位置與大小（`getScrollY`、`canScrollVertically`、捲動監聽、`scrollTo`、`pageUp`／`pageDown`）、`onReceivedHttpAuthRequest`、`onReceivedSslError`、`getCertificate`、頁內搜尋、列印（iOS 排版成 PDF）、`onCreateWindow`／`onCloseWindow`、長按（`getHitTestResult`；app 沒處理才顯示 iOS 的選單）。未驗證：下載交給 `DownloadListener`。缺：一般網站子資源的 `shouldInterceptRequest`（1.1）；網頁上的手勢不經過 Android，外層的下拉更新、收合工具列不會動；`capturePicture`／`draw()` 截不到網頁；Android 的無障礙與自動填入看不到網頁欄位；歷史紀錄清單、縮放 API、`onPause`／`pauseTimers` |
 | W4 收尾 | 🟡 | 映像不再帶 Chromium WebView（`PRODUCT_PACKAGES_EXCLUDE += webview`），provider 清單只剩 iDroid WebView；http(s) 連結、Custom Tabs 的啟動（就是 `ACTION_VIEW`）與 OAuth 已由「iOS 瀏覽器」交給 iOS |
 

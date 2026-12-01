@@ -4,7 +4,7 @@ package {
     default_applicable_licenses: ["Android-Apache-2.0"],
 }
 
-// The device's photo library (org.idroid.host's PhotosProvider) is the photo
+// The device's photo library (app.iemu.idroid.host's PhotosProvider) is the photo
 // picker's default cloud media app.
 runtime_resource_overlay {
     name: "IDroidMediaProviderOverlay",

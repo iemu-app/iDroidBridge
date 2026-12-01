@@ -14,7 +14,7 @@
 
 #define HOST_LAYER_MAGIC 0x4c4f484b
 
-JNIEXPORT jint JNICALL Java_org_idroid_webview_Sideband_set(
+JNIEXPORT jint JNICALL Java_app_iemu_idroid_webview_Sideband_set(
         JNIEnv* env, jclass clazz, jobject surface, jint id) {
     (void)clazz;
     ANativeWindow* window = ANativeWindow_fromSurface(env, surface);

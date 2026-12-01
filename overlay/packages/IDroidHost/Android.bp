@@ -20,7 +20,7 @@ android_app {
         enabled: false,
     },
     required: [
-        "privapp_allowlist_org.idroid.host.xml",
+        "privapp_allowlist_app.iemu.idroid.host.xml",
         "sysconfig_idroid_host.xml",
     ],
 }
@@ -33,8 +33,8 @@ prebuilt_etc {
 }
 
 prebuilt_etc {
-    name: "privapp_allowlist_org.idroid.host.xml",
-    src: "privapp_allowlist_org.idroid.host.xml",
+    name: "privapp_allowlist_app.iemu.idroid.host.xml",
+    src: "privapp_allowlist_app.iemu.idroid.host.xml",
     sub_dir: "permissions",
     system_ext_specific: true,
 }

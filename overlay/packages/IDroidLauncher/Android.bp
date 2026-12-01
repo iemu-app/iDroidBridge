@@ -30,12 +30,12 @@ android_app {
         "Launcher3QuickStep",
         "Launcher3QuickStepGo",
     ],
-    required: ["privapp_allowlist_org.idroid.launcher.xml"],
+    required: ["privapp_allowlist_app.iemu.idroid.launcher.xml"],
 }
 
 prebuilt_etc {
-    name: "privapp_allowlist_org.idroid.launcher.xml",
-    src: "privapp_allowlist_org.idroid.launcher.xml",
+    name: "privapp_allowlist_app.iemu.idroid.launcher.xml",
+    src: "privapp_allowlist_app.iemu.idroid.launcher.xml",
     sub_dir: "permissions",
     system_ext_specific: true,
 }

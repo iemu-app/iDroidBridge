@@ -4,7 +4,7 @@
      gate features on the WebView's major version (algorithmic darkening needs
      105), and this provider answers the APIs of a recent one. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.idroid.webview"
+    package="app.iemu.idroid.webview"
     android:versionCode="140000001"
     android:versionName="140.0.0.1-idroid">
 

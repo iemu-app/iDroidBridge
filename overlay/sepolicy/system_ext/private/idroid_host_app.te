@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# iDroid host services (org.idroid.host), a persistent platform application
+# iDroid host services (app.iemu.idroid.host), a persistent platform application
 # that the host application reaches over vsock.
 type idroid_host_app, domain, coredomain;
 

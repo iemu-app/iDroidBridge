@@ -12,6 +12,6 @@ public final class SupportLibReflectionUtil {
     private SupportLibReflectionUtil() {}
 
     public static InvocationHandler createWebViewProviderFactory() {
-        return org.idroid.webview.Compat.factory();
+        return app.iemu.idroid.webview.Compat.factory();
     }
 }

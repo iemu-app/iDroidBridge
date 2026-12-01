@@ -14,7 +14,7 @@ Android 的 `android.webkit.WebView` 改由 iOS 的 WKWebView 實作，不再在
 Android app ─ android.webkit.WebView
                 │  WebViewFactory 依 config_webview_packages.xml 載入 provider
                 ▼
-org.idroid.webview（我們的 provider，實作 WebViewFactoryProvider／WebViewProvider）
+app.iemu.idroid.webview（我們的 provider，實作 WebViewFactoryProvider／WebViewProvider）
                 │  RPC：主機服務通道（capability "webview"）
                 ▼
 Andarium ─ 每個 Android WebView 對應一個 WKWebView
@@ -27,7 +27,7 @@ Andarium ─ 每個 Android WebView 對應一個 WKWebView
 
 provider 的程式碼跑在每個 app 自己的程序裡，而 app 不能開 vsock（SELinux neverallow），所以 provider 不直接連 host：
 
-- 每個操作是對 IDroidHost 的 ContentProvider（`org.idroid.host.webview`）的同步 `call()`；IDroidHost 以主機服務通道（capability `webview`）轉給 Andarium，依呼叫者的 uid 區分各 app 的 WebView。IDroidHost 宣告 `forceQueryable`，target SDK 30 以上的 app 才看得到這個 provider。
+- 每個操作是對 IDroidHost 的 ContentProvider（`app.iemu.idroid.host.webview`）的同步 `call()`；IDroidHost 以主機服務通道（capability `webview`）轉給 Andarium，依呼叫者的 uid 區分各 app 的 WebView。IDroidHost 宣告 `forceQueryable`，target SDK 30 以上的 app 才看得到這個 provider。
 - 每個 WebView 建立時在 Bundle 裡附一個 `Messenger`，host 的導覽事件、回呼請求由 IDroidHost 經它送回 app 的主執行緒。
 - WebViewFactory 以固定的類別名 `com.android.webview.chromium.WebViewChromiumFactoryProviderForT` 的 `create(WebViewDelegate)` 載入 provider，並要求套件的 `com.android.webview.WebViewLibrary` 中繼資料指向一個原生函式庫；provider 的 JNI 函式庫（為 SurfaceView 設 sideband）就擔任這個角色。
 

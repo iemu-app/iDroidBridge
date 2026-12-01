@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.idroid.host">
+    package="app.iemu.idroid.host">
 
     <uses-permission android:name="android.permission.CHANGE_CONFIGURATION" />
     <uses-permission android:name="android.permission.MODIFY_DAY_NIGHT_MODE" />
@@ -94,7 +94,7 @@
             android:label=""
             android:theme="@android:style/Theme.Wallpaper.NoTitleBar"
             android:excludeFromRecents="true"
-            android:taskAffinity="org.idroid.host.FallbackHome"
+            android:taskAffinity="app.iemu.idroid.host.FallbackHome"
             android:directBootAware="true"
             android:permission="android.permission.DEVICE_POWER"
             android:screenOrientation="nosensor"
@@ -150,7 +150,7 @@
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:exported="true">
-            <!-- No intent filter: org.idroid.browser ("iOS browser") is the
+            <!-- No intent filter: app.iemu.idroid.browser ("iOS browser") is the
                  browser applications see, and it starts this activity. -->
         </activity>
 
@@ -260,25 +260,25 @@
 
         <provider
             android:name=".IncomingProvider"
-            android:authorities="org.idroid.host.incoming"
+            android:authorities="app.iemu.idroid.host.incoming"
             android:exported="false"
             android:grantUriPermissions="true" />
 
         <provider
             android:name=".ClipboardProvider"
-            android:authorities="org.idroid.host.clipboard"
+            android:authorities="app.iemu.idroid.host.clipboard"
             android:exported="false"
             android:grantUriPermissions="true" />
 
         <!-- The WebView provider in every application calls it; it checks the caller. -->
         <provider
             android:name=".WebViewRelay"
-            android:authorities="org.idroid.host.webview"
+            android:authorities="app.iemu.idroid.host.webview"
             android:exported="true" />
 
         <provider
             android:name=".PhotosProvider"
-            android:authorities="org.idroid.host.photos"
+            android:authorities="app.iemu.idroid.host.photos"
             android:permission="com.android.providers.media.permission.MANAGE_CLOUD_MEDIA_PROVIDERS"
             android:exported="true">
             <intent-filter>

@@ -13,7 +13,7 @@ public final class WebViewChromiumFactoryProviderForT {
     private WebViewChromiumFactoryProviderForT() {}
 
     public static WebViewFactoryProvider create(WebViewDelegate delegate) {
-        return new org.idroid.webview.Factory(delegate);
+        return new app.iemu.idroid.webview.Factory(delegate);
     }
 
     /**

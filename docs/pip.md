@@ -97,7 +97,7 @@ DeviceChecker 的「影片播放」：composer 讀到 capset 版本 3，SurfaceV
 
 ## 階段 3 結果（r39，Mac 上的 Andarium，2026-11-22）
 
-測試播放器（`org.idroid.nowtest`，記下收到的每個控制）播放時，Andarium 的正在播放顯示它的標題、演出者、長度與封面；從 iOS 送的暫停、跳到 42 秒、播放、下一首、停止都經由 media session 回到播放器，再以新狀態回報（`NowPlayingGuestTests`）。IDroidHost 要有通知監聽權限才拿得到 active session：`config_defaultListenerAccessPackages` 只在通知設定第一次建立時套用，所以全新的資料會有，早於 NotificationBridge 的舊資料沒有。r40 起 IDroidHost 連上 host 時自己取得權限（這不算使用者的選擇：使用者自己關掉的權限，framework 不讓它再打開）；r41 起 media session 服務拒絕時（沒有權限，`Missing permission to control media`）會再試，listener 連上時也再試，所以使用者重新打開權限後正在播放就恢復。
+測試播放器（`app.iemu.idroid.nowtest`，記下收到的每個控制）播放時，Andarium 的正在播放顯示它的標題、演出者、長度與封面；從 iOS 送的暫停、跳到 42 秒、播放、下一首、停止都經由 media session 回到播放器，再以新狀態回報（`NowPlayingGuestTests`）。IDroidHost 要有通知監聽權限才拿得到 active session：`config_defaultListenerAccessPackages` 只在通知設定第一次建立時套用，所以全新的資料會有，早於 NotificationBridge 的舊資料沒有。r40 起 IDroidHost 連上 host 時自己取得權限（這不算使用者的選擇：使用者自己關掉的權限，framework 不讓它再打開）；r41 起 media session 服務拒絕時（沒有權限，`Missing permission to control media`）會再試，listener 連上時也再試，所以使用者重新打開權限後正在播放就恢復。
 
 ## 階段 4 結果（r39，Mac 上的 Andarium，2026-11-22）
 

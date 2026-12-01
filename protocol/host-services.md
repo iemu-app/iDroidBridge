@@ -1,6 +1,6 @@
 # 主機服務通道（host services）
 
-guest 裡的 iDroid 主機服務（`org.idroid.host`，原始碼在 `overlay/packages/IDroidHost`）和 iOS 端的 app 之間的通道。剪貼簿、系統設定、分享這類要交給 iOS 處理的服務都走這條通道。
+guest 裡的 iDroid 主機服務（`app.iemu.idroid.host`，原始碼在 `overlay/packages/IDroidHost`）和 iOS 端的 app 之間的通道。剪貼簿、系統設定、分享這類要交給 iOS 處理的服務都走這條通道。
 
 ## 傳輸
 
@@ -55,7 +55,7 @@ guest 在 `hello` 的 `caps` 裡宣告 `clipboard.offer` 時，host 不主動讀
 | `clipboard.read` | guest → host | `req`、`id` | 要 offer `id` 的文字。host 這時才讀 iOS 的剪貼簿（iOS 可能先問使用者）。 |
 | `clipboard.reply` | host → guest | `req` | body 是那段文字；剪貼簿已經換掉、沒有文字或使用者拒絕時，body 為空。 |
 
-guest 端：`ClipboardProvider` 以 `content://org.idroid.host.clipboard/ID` 提供這段文字，剪貼簿的描述帶 `com.kernarium.clipboard.DEFERRED_TEXT`；Android 的 ClipboardService（Kernarium 的 frameworks/base patch）在前景 app 第一次讀取時解析它，把剪貼簿換成那段文字。
+guest 端：`ClipboardProvider` 以 `content://app.iemu.idroid.host.clipboard/ID` 提供這段文字，剪貼簿的描述帶 `com.kernarium.clipboard.DEFERRED_TEXT`；Android 的 ClipboardService（Kernarium 的 frameworks/base patch）在前景 app 第一次讀取時解析它，把剪貼簿換成那段文字。
 
 ### `config`（host → guest）
 
@@ -85,7 +85,7 @@ guest 端：`ClipboardProvider` 以 `content://org.idroid.host.clipboard/ID` 提
 
 ### 系統分享選單（`sharesheet`，版本 1）
 
-`org.idroid.host` 的 `ChooserActivity` 是系統分享選單（RRO 覆寫 `config_chooserActivity`）。host 提供 `sharesheet` 時，它把要分享的內容和能接收的 Android activity 一起交給 host，host 在自己的分享面板裡把它們和裝置自己的目標並列。
+`app.iemu.idroid.host` 的 `ChooserActivity` 是系統分享選單（RRO 覆寫 `config_chooserActivity`）。host 提供 `sharesheet` 時，它把要分享的內容和能接收的 Android activity 一起交給 host，host 在自己的分享面板裡把它們和裝置自己的目標並列。
 
 guest → host：
 
@@ -133,7 +133,7 @@ host → guest：
 
 ### 開啟網址（`open`，版本 1）
 
-映像裡沒有瀏覽器。`org.idroid.host` 接下 Android 的 http(s) `ACTION_VIEW`（Custom Tabs 在沒有提供者時也會退回這條路），交給 host。
+映像裡沒有瀏覽器。`app.iemu.idroid.host` 接下 Android 的 http(s) `ACTION_VIEW`（Custom Tabs 在沒有提供者時也會退回這條路），交給 host。
 
 guest → host：
 
@@ -153,7 +153,7 @@ host → guest：
 
 ### 簡訊、電話與郵件（`link`，版本 1）
 
-映像裡沒有簡訊、電話與郵件 app。`org.idroid.host` 的 `LinkActivity` 接下 sms:、smsto:、mms:、mmsto:、mailto: 的 `ACTION_SENDTO`／`ACTION_VIEW` 與 tel: 的 `ACTION_DIAL`／`ACTION_VIEW`（沒有號碼的 `ACTION_DIAL` 當成 `tel:`），交給 host 後立刻結束。`ACTION_CALL` 不接（映像沒有 `CALL_PHONE`）。
+映像裡沒有簡訊、電話與郵件 app。`app.iemu.idroid.host` 的 `LinkActivity` 接下 sms:、smsto:、mms:、mmsto:、mailto: 的 `ACTION_SENDTO`／`ACTION_VIEW` 與 tel: 的 `ACTION_DIAL`／`ACTION_VIEW`（沒有號碼的 `ACTION_DIAL` 當成 `tel:`），交給 host 後立刻結束。`ACTION_CALL` 不接（映像沒有 `CALL_PHONE`）。
 
 guest → host：
 
@@ -178,7 +178,7 @@ host → guest：
 
 ### 照片庫（`photos`，版本 1）
 
-`org.idroid.host` 的 `PhotosProvider` 是 Android 照片選擇器的雲端相簿（`CloudMediaProvider`），內容是 iOS 的照片庫。guest 發請求，host 以 `{"t": "photos.reply", "req": N, …}` 回應同一個 `req`；拒絕或失敗時回應只有 `error`。guest 把型別以 `.reply` 結尾的訊息都當成對同一個 `req` 的回應。
+`app.iemu.idroid.host` 的 `PhotosProvider` 是 Android 照片選擇器的雲端相簿（`CloudMediaProvider`），內容是 iOS 的照片庫。guest 發請求，host 以 `{"t": "photos.reply", "req": N, …}` 回應同一個 `req`；拒絕或失敗時回應只有 `error`。guest 把型別以 `.reply` 結尾的訊息都當成對同一個 `req` 的回應。
 
 | 請求（guest → host） | 回應欄位 |
 |---|---|
@@ -198,7 +198,7 @@ host → guest：`{"t": "photos.changed"}`，照片庫有變動，guest 請 Medi
 
 ### 預覽（`preview`，版本 1）
 
-`org.idroid.host` 的 `PreviewActivity`（「iOS 預覽」）接 `ACTION_VIEW` 的圖片、影片、音訊、PDF、文字與 Office 文件，交給 iOS 的 Quick Look。
+`app.iemu.idroid.host` 的 `PreviewActivity`（「iOS 預覽」）接 `ACTION_VIEW` 的圖片、影片、音訊、PDF、文字與 Office 文件，交給 iOS 的 Quick Look。
 
 | `t` | 方向 | 欄位 | 意義 |
 |---|---|---|---|
@@ -211,7 +211,7 @@ host 只開共用儲存空間之內的 `path`（不跟隨符號連結、不接�
 
 ### 定位（`location`，版本 1）
 
-`org.idroid.host` 是 Android 的 "gps" 與 "network" 定位提供者（沒有 GNSS HAL，Kernarium 的 frameworks/base patch 讓 overlay 單獨提供 "gps"）。
+`app.iemu.idroid.host` 是 Android 的 "gps" 與 "network" 定位提供者（沒有 GNSS HAL，Kernarium 的 frameworks/base patch 讓 overlay 單獨提供 "gps"）。
 
 | `t` | 方向 | 欄位 | 意義 |
 |---|---|---|---|
@@ -222,7 +222,7 @@ host 第一次需要定位時（而且在前景）才向使用者要「使用 Ap
 
 ### 地理編碼（`geocode`，版本 1）
 
-`org.idroid.host` 是 Android 的地理編碼提供者（`Geocoder`），由裝置的地理編碼回答。guest 一次送一個請求。
+`app.iemu.idroid.host` 是 Android 的地理編碼提供者（`Geocoder`），由裝置的地理編碼回答。guest 一次送一個請求。
 
 | 請求（guest → host） | 回應欄位（`geocode.reply`） |
 |---|---|
@@ -238,11 +238,11 @@ host 第一次需要定位時（而且在前景）才向使用者要「使用 Ap
 |---|---|---|---|
 | `share.targets` | guest → host | `targets`：`component`（"package/class"）、`label`、`icon`（body 裡 PNG 的長度）、`types` 與 `multipleTypes`（`ACTION_SEND`、`ACTION_SEND_MULTIPLE` 的 filter 接受的 MIME 樣式，萬用字元寫成 `image/*`、`*/*`） | 接受 `ACTION_SEND` 或 `ACTION_SEND_MULTIPLE` 的 activity；連線時與 app 安裝、移除時送出，host 存到 App Group 給 Share Extension，Share Extension 依 Android 的 MIME 比對規則只列出接受這次分享的 activity（沒有 `types` 時全部列出） |
 | `share.data` | host → guest | `id`、`offset` | body 是分享的檔案依序接起來的一段，送完才送 `share.receive` |
-| `share.receive` | host → guest | `id`、`files`：`name`、`mime`、`size`；可省略的 `target`、`text`、`subject` | guest 依 `size` 切出檔案（`content://org.idroid.host.incoming/ID/NAME`），以 `ACTION_SEND`／`ACTION_SEND_MULTIPLE` 啟動 `target`，沒有 `target` 時交給 Android 自己選 |
+| `share.receive` | host → guest | `id`、`files`：`name`、`mime`、`size`；可省略的 `target`、`text`、`subject` | guest 依 `size` 切出檔案（`content://app.iemu.idroid.host.incoming/ID/NAME`），以 `ACTION_SEND`／`ACTION_SEND_MULTIPLE` 啟動 `target`，沒有 `target` 時交給 Android 自己選 |
 
 ### 通知（`notifications`，版本 1）
 
-`org.idroid.host` 的 `NotificationBridge` 是 Android 的通知監聽器（framework 開機時授權）。常駐、前景服務的通知與群組摘要不送。
+`app.iemu.idroid.host` 的 `NotificationBridge` 是 Android 的通知監聽器（framework 開機時授權）。常駐、前景服務的通知與群組摘要不送。
 
 | `t` | 方向 | 欄位 | 意義 |
 |---|---|---|---|
@@ -253,7 +253,7 @@ host 第一次需要定位時（而且在前景）才向使用者要「使用 Ap
 
 ### 正在播放（`nowplaying`，版本 1）
 
-`org.idroid.host` 的 `NowPlayingBridge` 經通知監聽器取得 Android 的 active media sessions，選第一個在播放（或緩衝）的 session，沒有就選第一個暫停的。它顯示在裝置的「正在播放」（控制中心、鎖定畫面、配件），也是子母畫面顯示與控制的對象。
+`app.iemu.idroid.host` 的 `NowPlayingBridge` 經通知監聽器取得 Android 的 active media sessions，選第一個在播放（或緩衝）的 session，沒有就選第一個暫停的。它顯示在裝置的「正在播放」（控制中心、鎖定畫面、配件），也是子母畫面顯示與控制的對象。
 
 | `t` | 方向 | 欄位 | 意義 |
 |---|---|---|---|
@@ -280,7 +280,7 @@ host 只用子母畫面顯示 guest 的影片、沒有東西顯示其餘畫面�
 
 ### 相機（`camera`，版本 1）
 
-映像沒有相機。`org.idroid.host` 的 `CameraActivity` 接下 `MediaStore.ACTION_IMAGE_CAPTURE` 與 `ACTION_VIDEO_CAPTURE`，交給 host 的相機拍攝。
+映像沒有相機。`app.iemu.idroid.host` 的 `CameraActivity` 接下 `MediaStore.ACTION_IMAGE_CAPTURE` 與 `ACTION_VIDEO_CAPTURE`，交給 host 的相機拍攝。
 
 guest → host：`{"t": "camera.capture", "req": 1, "video": false, "seconds": 0}`（`seconds` 是影片長度上限，0 表示不限）。
 
@@ -296,7 +296,7 @@ guest → host：`{"t": "camera.dismiss", "req": 1}`，Android 端在 host 回�
 
 ### WebView（`webview`，版本 1）
 
-Android 的 WebView 由裝置的 web view 顯示（`docs/webview.md`）。WebView provider（`org.idroid.webview`）在每個 app 的程序裡，經 `org.idroid.host` 的 ContentProvider `org.idroid.host.webview`（`WebViewRelay`）轉達；`id` 同時是 WebView 的 display-layer 區域 id（從 0x10000 起），只有建立它的 app（uid）能操作它。host 的回報由 `WebViewRelay` 經 app 建立 WebView 時給的 `Messenger` 送回 app 的主執行緒。兩邊都經 binder，一次交易約 1 MiB：超過一段（128 KiB）的字串或位元組值分段過去，呼叫或訊息本身以 `#pieces` 指名它（`IDroidPieces`）：app 給 relay 的值先以 `piece` 呼叫送出；relay 給 app 的值留在 relay，app 以 `take` 呼叫逐段取回（Messenger 是 oneway 交易，排在收方只有約一半大小的 binder 緩衝區裡，一次送多段會塞滿）。
+Android 的 WebView 由裝置的 web view 顯示（`docs/webview.md`）。WebView provider（`app.iemu.idroid.webview`）在每個 app 的程序裡，經 `app.iemu.idroid.host` 的 ContentProvider `app.iemu.idroid.host.webview`（`WebViewRelay`）轉達；`id` 同時是 WebView 的 display-layer 區域 id（從 0x10000 起），只有建立它的 app（uid）能操作它。host 的回報由 `WebViewRelay` 經 app 建立 WebView 時給的 `Messenger` 送回 app 的主執行緒。兩邊都經 binder，一次交易約 1 MiB：超過一段（128 KiB）的字串或位元組值分段過去，呼叫或訊息本身以 `#pieces` 指名它（`IDroidPieces`）：app 給 relay 的值先以 `piece` 呼叫送出；relay 給 app 的值留在 relay，app 以 `take` 呼叫逐段取回（Messenger 是 oneway 交易，排在收方只有約一半大小的 binder 緩衝區裡，一次送多段會塞滿）。
 
 | `t` | 方向 | 欄位 | 意義 |
 |---|---|---|---|
@@ -363,7 +363,7 @@ host 重新連上時，guest 為每個還在的 WebView 再送一次 `webview.cr
 
 ### 文字轉語音（`speech`，版本 1）
 
-`org.idroid.host` 的 `HostSpeech`（`TextToSpeechService`）是 Android 唯一的文字轉語音引擎，語音與合成都是裝置的 `AVSpeechSynthesizer`。音訊以 PCM 交給 Android 的 `SynthesisCallback`，所以 `speak()` 經 Android 自己的音訊播放，`synthesizeToFile()` 也寫得出檔案。
+`app.iemu.idroid.host` 的 `HostSpeech`（`TextToSpeechService`）是 Android 唯一的文字轉語音引擎，語音與合成都是裝置的 `AVSpeechSynthesizer`。音訊以 PCM 交給 Android 的 `SynthesisCallback`，所以 `speak()` 經 Android 自己的音訊播放，`synthesizeToFile()` 也寫得出檔案。
 
 | `t` | 方向 | 欄位 | 意義 |
 |---|---|---|---|

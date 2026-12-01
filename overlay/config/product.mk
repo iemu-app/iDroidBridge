@@ -10,7 +10,7 @@ PRODUCT_PACKAGES += \
     IDroidHost \
     IDroidBrowser \
     IDroidWebView \
-    privapp_allowlist_org.idroid.host.xml
+    privapp_allowlist_app.iemu.idroid.host.xml
 
 # Every WebView is the device's web view (IDroidWebView), so LineageOS's
 # Chromium WebView does not ship.
