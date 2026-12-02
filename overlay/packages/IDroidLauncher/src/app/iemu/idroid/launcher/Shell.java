@@ -3,8 +3,11 @@ package app.iemu.idroid.launcher;
 
 import android.os.Bundle;
 import android.os.IBinder;
+import android.os.RemoteException;
 import android.util.Log;
+import android.view.Display;
 
+import com.android.systemui.shared.recents.ISystemUiProxy;
 import com.android.wm.shell.splitscreen.ISplitScreen;
 
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -12,21 +15,24 @@ import java.util.concurrent.CopyOnWriteArrayList;
 /**
  * The interfaces SystemUI hands the recents component in
  * ILauncherProxy.onInitialize (RecentsService), each under its descriptor:
- * WM Shell's and SystemUI's own. SystemUI hands new ones whenever it binds
- * again (its restart, the user's), and the old ones stop answering; the
- * listeners hear each new set on the thread that handed it.
+ * WM Shell's (split screen) and SystemUI's own (ISystemUiProxy). SystemUI
+ * hands new ones whenever it binds again (its restart, the user's), and the
+ * old ones stop answering; the listeners hear each new set on the thread
+ * that handed it.
  */
 final class Shell {
     interface Listener {
         void shellChanged();
     }
 
+    private static volatile ISystemUiProxy sSystemUi;
     private static volatile ISplitScreen sSplitScreen;
     private static final CopyOnWriteArrayList<Listener> sListeners = new CopyOnWriteArrayList<>();
 
     private Shell() {}
 
     static void initialize(Bundle params) {
+        sSystemUi = ISystemUiProxy.Stub.asInterface(binder(params, ISystemUiProxy.DESCRIPTOR));
         sSplitScreen = ISplitScreen.Stub.asInterface(binder(params, ISplitScreen.DESCRIPTOR));
         Log.i(NativeHome.TAG, "shell: split screen " + (sSplitScreen != null ? "offered" : "not offered"));
         for (Listener listener : sListeners) listener.shellChanged();
@@ -47,6 +53,23 @@ final class Shell {
     /** WM Shell's split screen; null before SystemUI bound the recents service, or without one. */
     static ISplitScreen splitScreen() {
         return sSplitScreen;
+    }
+
+    /**
+     * Android's Back, as SystemUI sends it for the taskbar's button (a key
+     * press, or the predictive back of the window in front); false without a
+     * SystemUI to send it.
+     */
+    static boolean back() {
+        ISystemUiProxy systemUi = sSystemUi;
+        if (systemUi == null) return false;
+        try {
+            systemUi.onBackEvent(null, Display.DEFAULT_DISPLAY);
+            return true;
+        } catch (RemoteException | RuntimeException e) {
+            failed("onBackEvent", e);
+            return false;
+        }
     }
 
     /** A call to an interface of a SystemUI that went away fails: it is logged, never fatal. */

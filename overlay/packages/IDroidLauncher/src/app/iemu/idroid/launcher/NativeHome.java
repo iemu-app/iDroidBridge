@@ -38,7 +38,9 @@ import java.util.function.Supplier;
  * running HOME it tells the host about its window (`launcher.home`), its
  * files (AppFiles, `launcher.files`), the recent tasks (TaskWatcher) and the
  * Recents button, and does what the host asks. Its window is the display-layer
- * region REGION, which the host fills with the native Home.
+ * region REGION, which the host fills with the native Home. On a large screen
+ * the host draws the navigation bar (NavBar) in the mode it says
+ * (`launcher.mode`), and hears what to draw (`launcher.bar`).
  *
  * HomeActivity starts it, as Android starts the home screen; once HOME is
  * another application's, it tells the host (`launcher.role`) and stops
@@ -46,7 +48,7 @@ import java.util.function.Supplier;
  * Its state lives on the main thread; the files and the tasks have threads of
  * their own.
  */
-final class NativeHome implements HostRelay.Listener {
+final class NativeHome implements HostRelay.Listener, NavBar.Listener {
     static final String TAG = "IDroidLauncher";
     /** The display-layer region of the home screen's window, below the WebViews' (0x10000 on). */
     static final int REGION = 0xC000;
@@ -103,6 +105,9 @@ final class NativeHome implements HostRelay.Listener {
      * Back close them.
      */
     private boolean mCards;
+    /** The host's mode (`launcher.mode`): "phone", "tablet"; null while no host said. */
+    private String mMode;
+    private String mLastBar;
 
     private final Runnable mReload = this::reload;
 
@@ -180,6 +185,13 @@ final class NativeHome implements HostRelay.Listener {
         }
     }
 
+    /** What the host draws the navigation bar for (NavBar): its mode, or null while no host draws it. */
+    static String hostMode() {
+        NativeHome home = sInstance;
+        if (home == null || !home.mRunning || !Boolean.TRUE.equals(home.mNativeLauncher)) return null;
+        return home.mMode;
+    }
+
     private NativeHome(Context context) {
         mContext = context;
         mRelay = new HostRelay(context, this);
@@ -213,6 +225,7 @@ final class NativeHome implements HostRelay.Listener {
                 Settings.Secure.getUriFor(NAVIGATION_MODE), false, mNavigationMode);
         mNavigation = navigation();
         mTasks.start();
+        NavBar.setListener(this);
         UserManager users = mContext.getSystemService(UserManager.class);
         if (users.isUserUnlocked()) {
             unlocked();
@@ -246,6 +259,8 @@ final class NativeHome implements HostRelay.Listener {
         mPendingOpen = null;
         mLastHome = null;
         setCards(false);
+        NavBar.setListener(null);
+        setMode(null);
     }
 
     private boolean homeIsLauncher() {
@@ -388,6 +403,36 @@ final class NativeHome implements HostRelay.Listener {
         }
     }
 
+    // ---- The navigation bar of a large screen (NavBar), main thread ----
+
+    /** The host's mode: the host draws the navigation bar while it says one. */
+    private void setMode(String mode) {
+        mMode = mode;
+        mLastBar = null;
+        NavBar bar = NavBar.current();
+        if (bar != null) bar.setHostMode(hostMode());
+    }
+
+    @Override
+    public void barChanged() {
+        sendBar();
+    }
+
+    private void sendBar() {
+        NavBar bar = NavBar.current();
+        if (!mRunning || bar == null) return;
+        try {
+            JSONObject header = new JSONObject().put("t", "launcher.bar").put("sw", bar.smallestWidthDp())
+                    .put("kind", bar.kind()).put("shown", bar.shown()).put("height", bar.height())
+                    .put("dark", bar.dark()).put("ime", bar.imeShown());
+            String text = header.toString();
+            if (text.equals(mLastBar)) return;
+            if (mRelay.send(header, null)) mLastBar = text;
+        } catch (JSONException e) {
+            Log.w(TAG, "launcher.bar: " + e);
+        }
+    }
+
     private void send(String type, String key, boolean value) {
         try {
             mRelay.send(new JSONObject().put("t", type).put(key, value), null);
@@ -404,6 +449,8 @@ final class NativeHome implements HostRelay.Listener {
         // A host that went away leaves the window as it is; the next one decides.
         if (connected) mNativeLauncher = nativeLauncher;
         if (!connected) setCards(false);
+        // The navigation bar is the window's own until the new host says its mode.
+        setMode(null);
         if (mHome != null) mHome.hostChanged(mNativeLauncher);
         if (connected && nativeLauncher) {
             Log.i(TAG, "native launcher: the host shows it");
@@ -411,6 +458,7 @@ final class NativeHome implements HostRelay.Listener {
             mLastHome = null;
             sendHome();
             mTasks.resend();
+            sendBar();
         }
     }
 
@@ -439,6 +487,12 @@ final class NativeHome implements HostRelay.Listener {
                 break;
             case "launcher.split":
                 mTasks.split(header.optInt("first", -1), header.optInt("second", -1));
+                break;
+            case "launcher.mode":
+                setMode(header.optString("mode", null));
+                break;
+            case "launcher.back":
+                if (!Shell.back()) Log.w(TAG, "launcher.back: no SystemUI to go back with");
                 break;
             case "launcher.home.go":
                 goHome(false);
