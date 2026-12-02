@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# SystemUI's scene container, which Dual Shade needs.
+flag_value {
+  package: "com.android.systemui"
+  name: "scene_container"
+  state: ENABLED
+  permission: READ_ONLY
+}

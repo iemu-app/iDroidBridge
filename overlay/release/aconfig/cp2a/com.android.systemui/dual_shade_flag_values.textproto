@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Dual Shade: notifications from the top left, quick settings from the top
+# right, by default on a large screen (the product's config_dualShadeEnabledByDefault).
+flag_value {
+  package: "com.android.systemui"
+  name: "dual_shade"
+  state: ENABLED
+  permission: READ_ONLY
+}
