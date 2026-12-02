@@ -11,6 +11,9 @@ import android.os.Handler;
 import android.os.RemoteException;
 import android.util.Log;
 
+import com.android.wm.shell.splitscreen.ISplitScreen;
+import com.android.wm.shell.splitscreen.ISplitScreenListener;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -18,6 +21,7 @@ import org.json.JSONObject;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,11 +31,18 @@ import java.util.Set;
  * cards (`launcher.tasks`): a task stack listener asks for them again after
  * every change, and only a list or front task that differs from the last one
  * sent goes to the host. The host's commands act on a task of that list only.
- * Everything but start and stop runs on the handler's thread.
+ * The two tasks WM Shell's split screen shows together are each other's
+ * `split`, as its listener tells their stages. Everything but start and stop
+ * runs on the handler's thread.
  */
-final class TaskWatcher {
+final class TaskWatcher implements Shell.Listener {
     /** Changes come in bursts (an application starting moves several activities). */
     private static final long SETTLE_MS = 50;
+    // WM Shell's split screen (SplitScreen.STAGE_TYPE_*, SplitScreenConstants).
+    private static final int STAGE_MAIN = 0;
+    private static final int STAGE_SIDE = 1;
+    private static final int SPLIT_POSITION_TOP_OR_LEFT = 0;
+    private static final int SNAP_TO_2_50_50 = 1;
 
     interface Sink {
         /** Sends the message; false when no host takes it. */
@@ -47,6 +58,25 @@ final class TaskWatcher {
     private volatile Set<Integer> mListed = Collections.emptySet();
     private String mLastSent;
     private boolean mRegistered;
+    /** The split screen the listener is registered with; null without one. */
+    private ISplitScreen mSplitScreen;
+    /** The tasks in a split screen stage, by id, the one placed last at the end. */
+    private final LinkedHashMap<Integer, Integer> mStages = new LinkedHashMap<>();
+
+    private final ISplitScreenListener.Stub mSplitListener = new ISplitScreenListener.Stub() {
+        @Override
+        public void onStagePositionChanged(int stage, int position) {
+        }
+
+        @Override
+        public void onTaskStageChanged(int taskId, int stage, boolean visible) {
+            mHandler.post(() -> {
+                mStages.remove(taskId);
+                if (stage == STAGE_MAIN || stage == STAGE_SIDE) mStages.put(taskId, stage);
+                changed();
+            });
+        }
+    };
 
     private final TaskStackListener mListener = new TaskStackListener() {
         @Override
@@ -85,12 +115,15 @@ final class TaskWatcher {
             } catch (RemoteException | RuntimeException e) {
                 Log.w(NativeHome.TAG, "tasks: " + e);
             }
+            Shell.addListener(this);
+            listenToSplitScreen();
             mLastSent = null;
             refresh();
         });
     }
 
     void stop() {
+        Shell.removeListener(this);
         mHandler.post(() -> {
             mHandler.removeCallbacks(mRefresh);
             if (!mRegistered) return;
@@ -99,9 +132,41 @@ final class TaskWatcher {
             } catch (RemoteException | RuntimeException e) {
                 Log.w(NativeHome.TAG, "tasks: " + e);
             }
+            if (mSplitScreen != null) {
+                try {
+                    mSplitScreen.unregisterSplitScreenListener(mSplitListener);
+                } catch (RemoteException | RuntimeException e) {
+                    Shell.failed("unregisterSplitScreenListener", e);
+                }
+                mSplitScreen = null;
+            }
+            mStages.clear();
             mRegistered = false;
             mListed = Collections.emptySet();
         });
+    }
+
+    /** SystemUI handed new interfaces: the split screen listener goes to the new one. */
+    @Override
+    public void shellChanged() {
+        mHandler.post(this::listenToSplitScreen);
+    }
+
+    /** Handler thread: registers the listener with the split screen SystemUI handed last. */
+    private void listenToSplitScreen() {
+        ISplitScreen split = Shell.splitScreen();
+        if (!mRegistered || split == mSplitScreen) return;
+        // The old one went with the SystemUI that handed it; so did its stages.
+        mSplitScreen = null;
+        mStages.clear();
+        if (split == null) return;
+        try {
+            split.registerSplitScreenListener(mSplitListener);
+            mSplitScreen = split;
+        } catch (RemoteException | RuntimeException e) {
+            Shell.failed("registerSplitScreenListener", e);
+        }
+        changed();
     }
 
     /** A new host: it hears the list whether or not it changed. */
@@ -139,12 +204,16 @@ final class TaskWatcher {
             return;
         }
         Set<Integer> listed = new HashSet<>();
+        for (RecentTasks.Entry entry : entries) listed.add(entry.id);
+        int[] pair = splitPair(listed);
         JSONArray tasks = new JSONArray();
         try {
             for (RecentTasks.Entry entry : entries) {
-                listed.add(entry.id);
                 JSONObject task = new JSONObject().put("id", entry.id).put("label", label(entry)).put("user", entry.user);
                 if (entry.component != null) task.put("component", entry.component.flattenToString());
+                if (pair != null && (entry.id == pair[0] || entry.id == pair[1])) {
+                    task.put("split", entry.id == pair[0] ? pair[1] : pair[0]);
+                }
                 tasks.put(task);
             }
             mListed = listed;
@@ -157,6 +226,21 @@ final class TaskWatcher {
         } catch (JSONException e) {
             Log.w(NativeHome.TAG, "tasks: " + e);
         }
+    }
+
+    /**
+     * The two listed tasks the split screen shows together: the one placed in
+     * each stage last. Null while either stage has no listed task.
+     */
+    private int[] splitPair(Set<Integer> listed) {
+        Integer main = null;
+        Integer side = null;
+        for (Map.Entry<Integer, Integer> stage : mStages.entrySet()) {
+            if (!listed.contains(stage.getKey())) continue;
+            if (stage.getValue() == STAGE_MAIN) main = stage.getKey();
+            else side = stage.getKey();
+        }
+        return main != null && side != null ? new int[] {side, main} : null;
     }
 
     private String label(RecentTasks.Entry entry) {
@@ -173,6 +257,31 @@ final class TaskWatcher {
             mLabels.put(entry.component, label);
         }
         return label;
+    }
+
+    /**
+     * The host's `launcher.split`: WM Shell's split screen shows two listed
+     * tasks, `first` on the left (or the top) and `second` beside it, at half
+     * the screen each.
+     */
+    void split(int first, int second) {
+        mHandler.post(() -> {
+            if (first == second || !mListed.contains(first) || !mListed.contains(second)) {
+                Log.w(NativeHome.TAG, "launcher.split: tasks " + first + " and " + second + " are not two of the cards");
+                return;
+            }
+            ISplitScreen split = Shell.splitScreen();
+            if (split == null) {
+                Log.w(NativeHome.TAG, "launcher.split: SystemUI handed no split screen");
+                return;
+            }
+            try {
+                // The first task goes to the side stage at the position given, the second to the main one.
+                split.startTasks(first, null, second, null, SPLIT_POSITION_TOP_OR_LEFT, SNAP_TO_2_50_50, null, null);
+            } catch (RemoteException | RuntimeException e) {
+                Shell.failed("startTasks", e);
+            }
+        });
     }
 
     /** The host's `launcher.task`: brings a listed task to the front, or removes it. */

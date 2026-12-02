@@ -437,6 +437,9 @@ final class NativeHome implements HostRelay.Listener {
             case "launcher.task":
                 mTasks.command(header.optInt("id", -1), header.optString("action", ""));
                 break;
+            case "launcher.split":
+                mTasks.split(header.optInt("first", -1), header.optInt("second", -1));
+                break;
             case "launcher.home.go":
                 goHome(false);
                 break;

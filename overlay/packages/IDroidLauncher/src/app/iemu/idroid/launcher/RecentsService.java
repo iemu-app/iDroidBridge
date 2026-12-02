@@ -20,10 +20,11 @@ import com.android.systemui.shared.recents.ILauncherProxy;
  * gesture navigation. The gestures themselves never reach Android: the host
  * recognises them at the bottom of the screen and sends their results
  * (NativeHome). The Recents button, and Alt+Tab, show the native launcher's
- * cards while it runs, Android's list (RecentsActivity) otherwise. Only these
- * calls are answered, all of them oneway; SystemUI expects a reply to its
- * unbind, which it waits for before it binds again. It stays this small and
- * keeps nothing, as SystemUI binds it whichever application is HOME.
+ * cards while it runs, Android's list (RecentsActivity) otherwise. The
+ * interfaces SystemUI hands it at each binding (WM Shell's split screen) go to
+ * Shell. Only these calls are answered, all of them oneway; SystemUI expects a
+ * reply to its unbind, which it waits for before it binds again. It stays this
+ * small, as SystemUI binds it whichever application is HOME.
  */
 public final class RecentsService extends Service {
     private final Handler mMain = new Handler(Looper.getMainLooper());
@@ -31,6 +32,7 @@ public final class RecentsService extends Service {
     private final ILauncherProxy.Stub mProxy = new ILauncherProxy.Stub() {
         @Override
         public void onInitialize(Bundle params) {
+            Shell.initialize(params);
         }
 
         @Override
