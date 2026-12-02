@@ -6,7 +6,10 @@ import android.location.Location;
 import android.location.LocationManager;
 import android.location.provider.ProviderProperties;
 import android.location.provider.ProviderRequest;
+import android.os.Process;
 import android.os.SystemClock;
+import android.os.UserHandle;
+import android.os.WorkSource;
 import android.util.Log;
 
 import org.json.JSONException;
@@ -70,11 +73,31 @@ final class LocationBridge {
         mSent = null;
     }
 
-    /** The milliseconds between fixes a provider wants, 0 when it wants none. */
+    /**
+     * The milliseconds between fixes a provider wants for an application, 0 when none wants any.
+     * A request on behalf of the system alone (twilight's sunrise and sunset, every boot) neither
+     * starts the device's location nor makes it ask the person for access; an application's request,
+     * directly or through the fused provider, does.
+     */
     private static long interval(HostLocationProvider provider) {
         if (provider == null) return 0;
         ProviderRequest request = provider.request();
-        return request.isActive() ? Math.max(1, request.getIntervalMillis()) : 0;
+        return request.isActive() && forApplication(request.getWorkSource())
+                ? Math.max(1, request.getIntervalMillis()) : 0;
+    }
+
+    private static boolean forApplication(WorkSource source) {
+        for (int i = 0; i < source.size(); i++) {
+            if (UserHandle.getAppId(source.getUid(i)) >= Process.FIRST_APPLICATION_UID) return true;
+        }
+        if (source.getWorkChains() != null) {
+            for (WorkSource.WorkChain chain : source.getWorkChains()) {
+                if (UserHandle.getAppId(chain.getAttributionUid()) >= Process.FIRST_APPLICATION_UID) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     void applyFix(JSONObject fix) {
