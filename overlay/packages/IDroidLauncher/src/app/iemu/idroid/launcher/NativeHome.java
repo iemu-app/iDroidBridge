@@ -509,7 +509,9 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
                 break;
             case "launcher.cards":
                 setCards(header.optBoolean("shown", false));
-                if (mCards) goHome(true);
+                // Home comes to the front under the cards; a home screen in
+                // front stays, so a panel the host opens over it stays too.
+                if (mCards && !mResumed) goHome(true);
                 break;
             case "launcher.layout":
                 mFiles.post(() -> files(() -> mAppFiles.writeLayout(body) ? Set.of(AppFiles.LAYOUT) : Set.of()));
