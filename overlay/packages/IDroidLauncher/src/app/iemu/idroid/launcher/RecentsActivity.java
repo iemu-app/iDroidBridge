@@ -2,7 +2,6 @@
 package app.iemu.idroid.launcher;
 
 import android.app.Activity;
-import android.app.ActivityManager;
 import android.app.ActivityTaskManager;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -12,7 +11,6 @@ import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.os.RemoteException;
-import android.os.UserHandle;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -31,13 +29,13 @@ import java.util.List;
 
 /**
  * The recent tasks, most recent first, for the navigation bar's Recents
- * button (RecentsService): a tap returns to a task, a long press removes it,
- * and Clear all removes every one. The Recents button again, Back, or
- * opening a task closes the list.
+ * button (RecentsService) while the native launcher does not show its cards:
+ * a tap returns to a task, a long press removes it, and Clear all removes
+ * every one. The Recents button again, Back, or opening a task closes the
+ * list.
  */
 public final class RecentsActivity extends Activity {
-    private static final String TAG = "IDroidLauncher";
-    private static final int MAX_TASKS = 32;
+    private static final String TAG = NativeHome.TAG;
     private static RecentsActivity sShowing;
 
     private final Tasks mTasks = new Tasks();
@@ -136,13 +134,10 @@ public final class RecentsActivity extends Activity {
     private void load() {
         List<Task> tasks = new ArrayList<>();
         PackageManager manager = getPackageManager();
-        List<ActivityManager.RecentTaskInfo> recent = ActivityTaskManager.getInstance().getRecentTasks(
-                MAX_TASKS, ActivityManager.RECENT_IGNORE_UNAVAILABLE, UserHandle.myUserId());
-        for (ActivityManager.RecentTaskInfo info : recent) {
-            ComponentName component = info.baseActivity != null ? info.baseActivity
-                    : info.baseIntent != null ? info.baseIntent.getComponent() : null;
-            if (component == null || getPackageName().equals(component.getPackageName())) continue;
-            CharSequence label = info.taskDescription != null ? info.taskDescription.getLabel() : null;
+        for (RecentTasks.Entry entry : RecentTasks.load(this)) {
+            ComponentName component = entry.component;
+            if (component == null) continue;
+            CharSequence label = entry.label;
             Drawable icon = null;
             try {
                 if (label == null) label = manager.getActivityInfo(component, 0).loadLabel(manager);
@@ -150,7 +145,7 @@ public final class RecentsActivity extends Activity {
             } catch (PackageManager.NameNotFoundException e) {
                 if (label == null) label = component.getPackageName();
             }
-            tasks.add(new Task(info.taskId, label, icon));
+            tasks.add(new Task(entry.id, label, icon));
         }
         mTasks.set(tasks);
     }

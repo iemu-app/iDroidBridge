@@ -15,9 +15,15 @@ import com.android.systemui.shared.recents.ILauncherProxy;
 
 /**
  * What SystemUI binds as the recents component's launcher proxy
- * (QUICKSTEP_SERVICE): the Recents button toggles RecentsActivity. Only the
- * calls the button makes are answered; SystemUI expects a reply to its
- * unbind, which it waits for before it binds again.
+ * (QUICKSTEP_SERVICE), in either navigation mode: a service of the recents
+ * component that answers it is what Settings asks for before it offers
+ * gesture navigation. The gestures themselves never reach Android: the host
+ * recognises them at the bottom of the screen and sends their results
+ * (NativeHome). The Recents button, and Alt+Tab, show the native launcher's
+ * cards while it runs, Android's list (RecentsActivity) otherwise. Only these
+ * calls are answered, all of them oneway; SystemUI expects a reply to its
+ * unbind, which it waits for before it binds again. It stays this small and
+ * keeps nothing, as SystemUI binds it whichever application is HOME.
  */
 public final class RecentsService extends Service {
     private final Handler mMain = new Handler(Looper.getMainLooper());
@@ -29,17 +35,23 @@ public final class RecentsService extends Service {
 
         @Override
         public void onOverviewToggle() {
-            mMain.post(() -> RecentsActivity.toggle(RecentsService.this));
+            mMain.post(() -> {
+                if (!NativeHome.overview("toggle")) RecentsActivity.toggle(RecentsService.this);
+            });
         }
 
         @Override
         public void onOverviewShown(boolean triggeredFromAltTab) {
-            mMain.post(() -> RecentsActivity.show(RecentsService.this));
+            mMain.post(() -> {
+                if (!NativeHome.overview("show")) RecentsActivity.show(RecentsService.this);
+            });
         }
 
         @Override
         public void onOverviewHidden(boolean triggeredFromAltTab, boolean triggeredFromHomeKey) {
-            mMain.post(RecentsActivity::hide);
+            mMain.post(() -> {
+                if (!NativeHome.overview("hide")) RecentsActivity.hide();
+            });
         }
 
         @Override

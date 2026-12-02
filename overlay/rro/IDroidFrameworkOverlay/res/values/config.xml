@@ -16,7 +16,9 @@
     <bool name="config_enableFusedLocationOverlay">false</bool>
     <bool name="config_enableGeocoderOverlay">false</bool>
     <string name="config_geocoderProviderPackageName" translatable="false">app.iemu.idroid.host</string>
-    <!-- The Recents button opens IDroidLauncher's list; there is no swipe-up gesture. -->
+    <!-- IDroidLauncher is the recents component: SystemUI binds its QUICKSTEP_SERVICE, the
+         Recents button shows the native launcher's cards (or Android's list), and the host
+         answers the gestures, so Settings offers gesture navigation beside three buttons. -->
     <string name="config_recentsComponentName" translatable="false">app.iemu.idroid.launcher/.RecentsActivity</string>
-    <bool name="config_swipe_up_gesture_setting_available">false</bool>
+    <bool name="config_swipe_up_gesture_setting_available">true</bool>
 </resources>

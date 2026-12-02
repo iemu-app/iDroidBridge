@@ -4,13 +4,15 @@ package {
     default_applicable_licenses: ["Android-Apache-2.0"],
 }
 
-// The home screen: every application in one grid, and the recent tasks for
-// the navigation bar's Recents button. It replaces Launcher3.
+// The home screen: a window the host fills with its native launcher, or every
+// application in one grid, and the recent tasks for the navigation bar's
+// Recents button. It replaces Launcher3.
 android_app {
     name: "IDroidLauncher",
     srcs: [
         "src/**/*.java",
         "aidl/**/*.aidl",
+        ":idroid-sideband-srcs",
     ],
     aidl: {
         local_include_dirs: ["aidl"],
@@ -21,6 +23,10 @@ android_app {
     certificate: "platform",
     privileged: true,
     system_ext_specific: true,
+    jni_libs: ["libidroidlauncher"],
+    // IDroidSideband's native half is the NDK build of it.
+    jni_uses_sdk_apis: true,
+    use_embedded_native_libs: true,
     optimize: {
         enabled: false,
     },
@@ -31,6 +37,17 @@ android_app {
         "Launcher3QuickStepGo",
     ],
     required: ["privapp_allowlist_app.iemu.idroid.launcher.xml"],
+}
+
+// Names the home screen's region on its surface (IDroidSideband).
+cc_library_shared {
+    name: "libidroidlauncher",
+    sdk_version: "current",
+    whole_static_libs: ["libidroidsideband"],
+    shared_libs: [
+        "libandroid",
+        "liblog",
+    ],
 }
 
 prebuilt_etc {

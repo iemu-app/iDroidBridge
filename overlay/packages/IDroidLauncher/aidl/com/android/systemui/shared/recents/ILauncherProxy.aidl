@@ -6,10 +6,12 @@ import android.os.IRemoteCallback;
 
 /**
  * The part of SystemUI's launcher proxy interface that the Recents button
- * uses (frameworks/base/packages/SystemUI/shared/.../ILauncherProxy.aidl):
+ * and Alt+Tab use (frameworks/base/packages/SystemUI/shared/.../ILauncherProxy.aidl):
  * the same descriptor and transaction codes, so SystemUI binds this service
- * as it binds Launcher3's. Calls this file leaves out go unanswered, as
- * one-way calls may.
+ * as it binds Launcher3's, in three-button and in gesture navigation. Calls
+ * this file leaves out (the system UI state, the navigation bar's region and
+ * surface, the assistant) go unanswered, as one-way calls may: the gestures
+ * are the host's, not an input monitor's here.
  */
 oneway interface ILauncherProxy {
     void onInitialize(in Bundle params) = 12;

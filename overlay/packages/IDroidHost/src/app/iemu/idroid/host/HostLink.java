@@ -51,7 +51,7 @@ final class HostLink {
     static final String TAG = "IDroidHost";
     static final int PORT = 5562;
     static final int VERSION = 1;
-    private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "share.receive", "config", "share", "sharesheet", "ime", "open", "media", "photos", "camera", "webview", "nowplaying", "pip", "speech"};
+    private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "share.receive", "config", "share", "sharesheet", "ime", "open", "media", "photos", "camera", "webview", "nowplaying", "pip", "speech", "launcher", "launcher.info"};
 
     private static HostLink sInstance;
 
@@ -259,6 +259,7 @@ final class HostLink {
             LocationBridge.get().hostLost();
             DrawingBridge.hostDisconnected();
             HostSpeech.hostLost();
+            mMain.post(() -> LauncherRelay.hostChanged(mContext));
             IOException gone = new IOException("the host went away");
             for (CompletableFuture<Frame> waiting : mPending.values()) waiting.completeExceptionally(gone);
         }
@@ -286,6 +287,7 @@ final class HostLink {
                     if (offered.contains("share.receive")) mShares.hostConnected();
                     if (offered.contains("webview")) WebViewRelay.hostConnected(this);
                     if (offered.contains("speech")) SpeechVoices.get(mContext).refresh();
+                    LauncherRelay.hostChanged(mContext);
                     // The host connects early in the boot, before the user's storage
                     // (preferences, MediaProvider) is there.
                     whenUnlocked(() -> {
@@ -350,6 +352,7 @@ final class HostLink {
                 default:
                     if (frame.type().startsWith("ime.")) HostKeyboard.apply(frame);
                     else if (frame.type().startsWith("webview.")) WebViewRelay.deliver(this, frame);
+                    else if (frame.type().startsWith("launcher.")) LauncherRelay.deliver(frame);
                     break;
             }
         } catch (JSONException | RuntimeException e) {

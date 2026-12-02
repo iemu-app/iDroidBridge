@@ -4,5 +4,6 @@
     <privapp-permissions package="app.iemu.idroid.launcher">
         <permission name="android.permission.REAL_GET_TASKS" />
         <permission name="android.permission.START_TASKS_FROM_RECENTS" />
+        <permission name="android.permission.OBSERVE_ROLE_HOLDERS" />
     </privapp-permissions>
 </permissions>

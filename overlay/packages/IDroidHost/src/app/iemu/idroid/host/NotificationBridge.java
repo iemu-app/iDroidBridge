@@ -3,6 +3,7 @@ package app.iemu.idroid.host;
 
 import android.app.ActivityOptions;
 import android.app.Notification;
+import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.ComponentName;
@@ -15,6 +16,7 @@ import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
+import android.text.TextUtils;
 import android.util.Log;
 
 import org.json.JSONException;
@@ -33,7 +35,8 @@ import java.io.ByteArrayOutputStream;
  * connects. The framework binds it only when this process asks: binding it
  * itself, as the system server starts its services, would start this
  * persistent process before storage can say how to mount its storage, and
- * the start would fail.
+ * the start would fail. It also counts the badges of iDroid's home screen
+ * (LauncherRelay) while one is registered.
  */
 public final class NotificationBridge extends NotificationListenerService {
     private static final int ICON_PIXELS = 96;
@@ -44,6 +47,7 @@ public final class NotificationBridge extends NotificationListenerService {
         sConnected = this;
         repost();
         NowPlayingBridge.listenerConnected();
+        LauncherRelay.badgesChanged();
     }
 
     @Override
@@ -96,6 +100,7 @@ public final class NotificationBridge extends NotificationListenerService {
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
+        LauncherRelay.badgesChanged();
         Notification notification = sbn.getNotification();
         if (getPackageName().equals(sbn.getPackageName()) || sbn.isOngoing()
                 || (notification.flags & Notification.FLAG_GROUP_SUMMARY) != 0
@@ -121,6 +126,7 @@ public final class NotificationBridge extends NotificationListenerService {
 
     @Override
     public void onNotificationRemoved(StatusBarNotification sbn) {
+        LauncherRelay.badgesChanged();
         try {
             HostLink.get(this).send(Frame.header("notification.remove").put("key", sbn.getKey()), null);
         } catch (JSONException e) {
@@ -157,6 +163,45 @@ public final class NotificationBridge extends NotificationListenerService {
         } catch (RuntimeException e) {
             Log.w(HostLink.TAG, "notification.dismiss: " + e);
         }
+    }
+
+    /**
+     * The badge counts of the home screen's icons, by user and package
+     * ({"0": {"package": count}}), as Launcher3 counts them: every
+     * notification whose channel shows badges and that has a title or text,
+     * group summaries and the default channel's ongoing ones left out, each
+     * counting its number, or one.
+     */
+    static JSONObject badges() {
+        JSONObject counts = new JSONObject();
+        NotificationBridge bridge = sConnected;
+        if (bridge == null) return counts;
+        try {
+            StatusBarNotification[] active = bridge.getActiveNotifications();
+            RankingMap rankings = bridge.getCurrentRanking();
+            Ranking ranking = new Ranking();
+            for (StatusBarNotification sbn : active == null ? new StatusBarNotification[0] : active) {
+                Notification notification = sbn.getNotification();
+                if ((notification.flags & Notification.FLAG_GROUP_SUMMARY) != 0) continue;
+                if (rankings != null && rankings.getRanking(sbn.getKey(), ranking) && !ranking.canShowBadge()) continue;
+                if ((notification.flags & Notification.FLAG_ONGOING_EVENT) != 0
+                        && NotificationChannel.DEFAULT_CHANNEL_ID.equals(notification.getChannelId())) continue;
+                Bundle extras = notification.extras;
+                if (TextUtils.isEmpty(extras.getCharSequence(Notification.EXTRA_TITLE))
+                        && TextUtils.isEmpty(extras.getCharSequence(Notification.EXTRA_TEXT))) continue;
+                String user = Integer.toString(sbn.getUser().getIdentifier());
+                JSONObject packages = counts.optJSONObject(user);
+                if (packages == null) {
+                    packages = new JSONObject();
+                    counts.put(user, packages);
+                }
+                packages.put(sbn.getPackageName(),
+                        packages.optInt(sbn.getPackageName()) + Math.max(1, notification.number));
+            }
+        } catch (JSONException | RuntimeException e) {
+            Log.w(HostLink.TAG, "badges: " + e);
+        }
+        return counts;
     }
 
     /** The application's label, or its package name when it has none. */

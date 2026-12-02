@@ -3,6 +3,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="app.iemu.idroid.host">
 
+    <!-- iDroid's home screen binds LauncherRelay with it; both carry the
+         platform's signature. -->
+    <permission
+        android:name="app.iemu.idroid.host.permission.LAUNCHER"
+        android:protectionLevel="signature" />
+
     <uses-permission android:name="android.permission.CHANGE_CONFIGURATION" />
     <uses-permission android:name="android.permission.MODIFY_DAY_NIGHT_MODE" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
@@ -28,6 +34,11 @@
         <intent>
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="*/*" />
+        </intent>
+        <!-- Which home screen is HOME (FallbackHomeActivity, LauncherRelay). -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
         </intent>
     </queries>
 
@@ -269,6 +280,13 @@
             android:authorities="app.iemu.idroid.host.clipboard"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <!-- iDroid's home screen and the device's native launcher ("launcher"). -->
+        <service
+            android:name=".LauncherRelay"
+            android:permission="app.iemu.idroid.host.permission.LAUNCHER"
+            android:directBootAware="true"
+            android:exported="true" />
 
         <!-- The WebView provider in every application calls it; it checks the caller. -->
         <provider

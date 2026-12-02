@@ -16,12 +16,12 @@ PRODUCT_PACKAGES += \
 # Chromium WebView does not ship.
 PRODUCT_PACKAGES_EXCLUDE += webview
 
-# The home screen is IDroidLauncher, with three-button navigation that
-# SystemUI draws (release/aconfig: no taskbar on phones).
+# The home screen is IDroidLauncher, with the navigation bar SystemUI draws
+# (release/aconfig: no taskbar on phones). Both navigation modes stay: the
+# host recognises the gestures over the native launcher.
 PRODUCT_PACKAGES_EXCLUDE += \
     Launcher3QuickStep \
-    Launcher3Overlay \
-    NavigationBarModeGesturalOverlay
+    Launcher3Overlay
 
 # What config/idroid.config chooses: Play services, root's manager and the
 # preloaded applications, which are compiled ahead of time in full

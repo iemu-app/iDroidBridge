@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: Apache-2.0
+package app.iemu.idroid.launcher;
+
+import android.app.ActivityManager;
+import android.app.ActivityTaskManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.os.UserHandle;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The recent tasks the person can return to, most recent first, but the home
+ * screen's own: Android's list (RecentsActivity) and the native launcher's
+ * cards (TaskWatcher) show the same ones.
+ */
+final class RecentTasks {
+    static final int MAX_TASKS = 32;
+
+    static final class Entry {
+        final int id;
+        /** What the task was started for (its base intent's), or its root activity; null without either. */
+        final ComponentName component;
+        final int user;
+        /** The label the task gave itself (TaskDescription), null without one. */
+        final CharSequence label;
+
+        Entry(int id, ComponentName component, int user, CharSequence label) {
+            this.id = id;
+            this.component = component;
+            this.user = user;
+            this.label = label;
+        }
+    }
+
+    private RecentTasks() {}
+
+    static List<Entry> load(Context context) {
+        List<Entry> entries = new ArrayList<>();
+        List<ActivityManager.RecentTaskInfo> recent = ActivityTaskManager.getInstance().getRecentTasks(
+                MAX_TASKS, ActivityManager.RECENT_IGNORE_UNAVAILABLE, UserHandle.myUserId());
+        for (ActivityManager.RecentTaskInfo info : recent) {
+            ComponentName component = info.baseIntent != null && info.baseIntent.getComponent() != null
+                    ? info.baseIntent.getComponent() : info.baseActivity;
+            if (component != null && context.getPackageName().equals(component.getPackageName())) continue;
+            CharSequence label = info.taskDescription != null ? info.taskDescription.getLabel() : null;
+            entries.add(new Entry(info.taskId, component, info.userId, label));
+        }
+        return entries;
+    }
+}
