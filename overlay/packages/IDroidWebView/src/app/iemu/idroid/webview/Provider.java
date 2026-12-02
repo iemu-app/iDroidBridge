@@ -57,6 +57,7 @@ import android.webkit.WebViewRenderProcessClient;
 import android.widget.AbsoluteLayout;
 
 import app.iemu.idroid.pieces.Pieces;
+import app.iemu.idroid.sideband.Sideband;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -83,6 +84,11 @@ import java.util.function.BiConsumer;
  */
 final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
         WebViewProvider.ScrollDelegate {
+    static {
+        // Sideband's native half is in the provider's own library.
+        System.loadLibrary("idroidwebview");
+    }
+
     private static final WebViewClient DEFAULT_CLIENT = new WebViewClient();
     private static final WebChromeClient DEFAULT_CHROME = new WebChromeClient();
 

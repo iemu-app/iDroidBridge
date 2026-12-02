@@ -12,6 +12,7 @@ android_app {
     srcs: [
         "src/**/*.java",
         ":idroid-pieces-srcs",
+        ":idroid-sideband-srcs",
     ],
     manifest: "AndroidManifest.xml",
     platform_apis: true,
@@ -30,25 +31,15 @@ android_app {
     },
 }
 
-// Sets a WebView's sideband stream, which names its region, and stands as the
-// package's WebViewLibrary, which WebViewFactory loads before the provider.
+// Sets a WebView's sideband stream, which names its region (IDroidSideband),
+// and stands as the package's WebViewLibrary, which WebViewFactory loads
+// before the provider.
 cc_library_shared {
     name: "libidroidwebview",
-    srcs: ["jni/sideband.c"],
     sdk_version: "current",
+    whole_static_libs: ["libidroidsideband"],
     shared_libs: [
         "libandroid",
         "liblog",
-    ],
-    include_dirs: [
-        "frameworks/native/libs/arect/include",
-        "frameworks/native/libs/nativebase/include",
-        "frameworks/native/libs/nativewindow/include",
-        "system/core/libcutils/include",
-        "system/core/libsystem/include",
-    ],
-    cflags: [
-        "-Wall",
-        "-Werror",
     ],
 }

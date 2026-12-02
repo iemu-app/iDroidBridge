@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// Names, on a surface, a region of the guest's screen that the host fills
+// with a view of its own: the WebView provider (IDroidWebView) and the home
+// screen (IDroidLauncher) each compile the class in and link the native half
+// into their own JNI library.
+filegroup {
+    name: "idroid-sideband-srcs",
+    srcs: ["src/**/*.java"],
+    visibility: [
+        "//vendor/idroid/packages/IDroidLauncher",
+        "//vendor/idroid/packages/IDroidWebView",
+    ],
+}
+
+// The NDK build: the WebView provider's library loads in every application's
+// linker namespace, which links only the NDK's public libraries.
+cc_library_static {
+    name: "libidroidsideband",
+    srcs: ["jni/sideband.c"],
+    sdk_version: "current",
+    shared_libs: [
+        "libandroid",
+        "liblog",
+    ],
+    include_dirs: [
+        "frameworks/native/libs/arect/include",
+        "frameworks/native/libs/nativebase/include",
+        "frameworks/native/libs/nativewindow/include",
+        "system/core/libcutils/include",
+        "system/core/libsystem/include",
+    ],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+    visibility: [
+        "//vendor/idroid/packages/IDroidLauncher",
+        "//vendor/idroid/packages/IDroidWebView",
+    ],
+}

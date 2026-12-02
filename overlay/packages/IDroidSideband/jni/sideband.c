@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// A WebView's surface carries a sideband stream that names the region of the
-// guest's screen the host fills with the device's web view: the guest's
-// composer clears that region and reports it to the host. The stream's handle
-// holds no file descriptor and two ints, the "KHOL" magic and the region's id.
+// A surface carries a sideband stream that names the region of the guest's
+// screen the host fills with a view of its own (a WebView's web view, the
+// native home screen): the guest's composer clears that region and reports it
+// to the host. The stream's handle holds no file descriptor and two ints, the
+// "KHOL" magic and the region's id.
 
 #include <jni.h>
 #include <stdlib.h>
@@ -14,7 +15,7 @@
 
 #define HOST_LAYER_MAGIC 0x4c4f484b
 
-JNIEXPORT jint JNICALL Java_app_iemu_idroid_webview_Sideband_set(
+JNIEXPORT jint JNICALL Java_app_iemu_idroid_sideband_Sideband_set(
         JNIEnv* env, jclass clazz, jobject surface, jint id) {
     (void)clazz;
     ANativeWindow* window = ANativeWindow_fromSurface(env, surface);
@@ -34,7 +35,7 @@ JNIEXPORT jint JNICALL Java_app_iemu_idroid_webview_Sideband_set(
     free(handle);
     ANativeWindow_release(window);
     if (result != 0) {
-        __android_log_print(ANDROID_LOG_WARN, "IDroidWebView", "sideband %d: %d", id, result);
+        __android_log_print(ANDROID_LOG_WARN, "IDroidSideband", "sideband %d: %d", id, result);
     }
     return result;
 }
