@@ -412,7 +412,7 @@ Android 的主畫面是 iDroid 的 `app.iemu.idroid.launcher`（`IDroidLauncher`
 | `launcher.home.go` | host → guest | | 回到 Android 的 HOME |
 | `launcher.mode` | host → guest | `mode`（`phone`、`tablet`、`pc`） | host 依 `launcher.bar` 的 `sw` 決定：小於 600 是 `phone`，其他是 `tablet`，使用者在 host 選了 PC 模式而 guest 有 `launcher.desktop` 時是 `pc`；設定改變時立刻重送。大螢幕收到 `tablet` 或 `pc` 後導覽列由 host 畫 |
 | `launcher.back` | host → guest | | Android 的返回（`ISystemUiProxy.onBackEvent`，SystemUI 送出返回鍵，或前景視窗的預測返回） |
-| `launcher.panel` | host → guest | `panel`（`notifications`、`settings`） | 打開或關上 SystemUI 的通知或快速設定（`ISystemUiProxy.toggleNotificationPanel`、`toggleQuickSettingsPanel`），從畫面上方展開 |
+| `launcher.panel` | host → guest | `panel`（`notifications`、`settings`） | 打開或關上 SystemUI 的通知或快速設定（`ISystemUiProxy.toggleNotificationPanel`、`toggleQuickSettingsPanel`），從畫面上方展開；Dual Shade 開著一邊時換到另一邊（`StatusBarManager.expandNotificationsPanel`、`expandSettingsPanel`） |
 | `launcher.cards` | host → guest | `shown` | 卡片，或主畫面上的面板（應用程式抽屜、資料夾、小工具選單；guest 有 `launcher.panels` 時）打開或關上。打開時主畫面若不在最前面，以帶 `app.iemu.idroid.launcher.extra.CARDS` 的 HOME intent 回到最前面（像 Launcher3 的總覽），host 在送出前先擷取前景工作的畫面；之後 HOME 與返回作用在卡片或面板上 |
 | `launcher.layout` | host → guest | body 是新的 `layout.json` | 主畫面驗證（最多 256 KiB；版本 1，或有 `launcher.layout2` 時的版本 2，格式如上）後照原樣寫入，再送 `launcher.files`；不合格就丟棄 |
 | `launcher.appearance` | host → guest | `darkIcons` | 原生主畫面上狀態列（與導覽列）的圖示用深色 |

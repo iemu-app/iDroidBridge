@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package app.iemu.idroid.launcher;
 
+import android.app.StatusBarManager;
+import android.content.Context;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.RemoteException;
@@ -26,8 +28,10 @@ final class Shell {
         void shellChanged();
     }
 
-    /** QuickStepContract.SYSUI_STATE_*: the shade is fully open on its notifications or its quick settings. */
-    private static final long STATE_SHADE_EXPANDED = (1L << 2) | (1L << 11);
+    /** QuickStepContract.SYSUI_STATE_*: the shade is fully open on its notifications, on its quick settings, and its two halves are panels of their own (Dual Shade). */
+    private static final long STATE_NOTIFICATIONS_EXPANDED = 1L << 2;
+    private static final long STATE_SETTINGS_EXPANDED = 1L << 11;
+    private static final long STATE_DUAL_SHADE = 1L << 38;
 
     private static volatile ISystemUiProxy sSystemUi;
     private static volatile ISplitScreen sSplitScreen;
@@ -73,15 +77,35 @@ final class Shell {
         return sDesktopMode;
     }
 
-    /** Opens SystemUI's notifications ("notifications") or quick settings ("settings"), or closes them. */
-    static void panel(String panel) {
+    /**
+     * Opens SystemUI's notifications ("notifications") or quick settings
+     * ("settings"), or closes them; with Dual Shade, where they are two
+     * panels, the other one's button switches to it.
+     */
+    static void panel(Context context, String panel) {
         ISystemUiProxy systemUi = sSystemUi;
         if (systemUi == null) return;
+        long state = sSystemUiState;
+        boolean notifications = (state & STATE_NOTIFICATIONS_EXPANDED) != 0;
+        boolean settings = (state & STATE_SETTINGS_EXPANDED) != 0;
         try {
+            if ((state & STATE_DUAL_SHADE) != 0) {
+                // StatusBarManager's expand calls replace the open panel;
+                // SystemUI's toggles would close it.
+                StatusBarManager statusBar = context.getSystemService(StatusBarManager.class);
+                if ("notifications".equals(panel) && settings) {
+                    statusBar.expandNotificationsPanel();
+                    return;
+                }
+                if ("settings".equals(panel) && notifications) {
+                    statusBar.expandSettingsPanel();
+                    return;
+                }
+            }
             // An open shade closes: SystemUI's notifications toggle closes it
             // whatever it shows, its quick settings toggle only when it
             // thinks quick settings are open.
-            if ((sSystemUiState & STATE_SHADE_EXPANDED) != 0) systemUi.toggleNotificationPanel();
+            if (notifications || settings) systemUi.toggleNotificationPanel();
             else if ("notifications".equals(panel)) systemUi.toggleNotificationPanel();
             else if ("settings".equals(panel)) systemUi.toggleQuickSettingsPanel();
         } catch (RemoteException | RuntimeException e) {

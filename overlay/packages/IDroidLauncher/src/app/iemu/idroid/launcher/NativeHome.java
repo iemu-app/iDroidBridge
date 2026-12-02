@@ -502,7 +502,7 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
                 if (!Shell.back()) Log.w(TAG, "launcher.back: no SystemUI to go back with");
                 break;
             case "launcher.panel":
-                Shell.panel(header.optString("panel", ""));
+                Shell.panel(mContext, header.optString("panel", ""));
                 break;
             case "launcher.home.go":
                 goHome(false);

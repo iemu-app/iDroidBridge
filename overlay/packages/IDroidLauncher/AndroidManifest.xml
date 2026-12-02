@@ -16,6 +16,8 @@
          the recents component there, as it leaves it to Launcher3's taskbar. -->
     <uses-permission android:name="android.permission.STATUS_BAR_SERVICE" />
     <uses-permission android:name="android.permission.INTERNAL_SYSTEM_WINDOW" />
+    <!-- Dual Shade's taskbar buttons switch between its two panels. -->
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <!-- It stops when HOME becomes another application's. -->
     <uses-permission android:name="android.permission.OBSERVE_ROLE_HOLDERS" />
     <!-- The way to the host: app.iemu.idroid.host's LauncherRelay. -->
