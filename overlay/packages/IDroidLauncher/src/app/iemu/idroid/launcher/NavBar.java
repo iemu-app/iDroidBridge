@@ -37,8 +37,9 @@ import java.util.Objects;
  * large: it gives the applications the navigation bar's insets, and the host
  * draws the bar over it (NativeHome: `launcher.mode` from the host,
  * `launcher.bar` to it), three buttons or the gesture pill as the person
- * chose in Settings. Until a host says it draws, and once it goes, the window
- * draws three buttons of its own. Everything runs on the main thread.
+ * chose in Settings, or in PC mode the taskbar. Until a host says it draws,
+ * and once it goes, the window draws three buttons of its own. Everything
+ * runs on the main thread.
  */
 final class NavBar {
     interface Listener {
@@ -74,7 +75,7 @@ final class NavBar {
     private boolean mLarge;
     private int mSmallestWidthDp;
     private boolean mGestures;
-    /** What the host draws: "tablet", or null while no host draws the bar. */
+    /** What the host draws: "tablet", "pc", or null while no host draws the bar. */
     private String mHostMode;
     private boolean mHidden;
     private boolean mImeShown;
@@ -125,7 +126,7 @@ final class NavBar {
         update();
     }
 
-    /** The host draws the bar in this mode ("tablet"), or no host does (null). */
+    /** The host draws the bar in this mode ("tablet", "pc"), or no host does (null). */
     void setHostMode(String mode) {
         mode = drawnMode(mode);
         if (Objects.equals(mode, mHostMode)) return;
@@ -133,9 +134,9 @@ final class NavBar {
         update();
     }
 
-    /** The mode the host draws a large screen's bar in; null for any other. */
+    /** The modes the host draws a large screen's bar in; null for any other. */
     private static String drawnMode(String mode) {
-        return "tablet".equals(mode) ? mode : null;
+        return "tablet".equals(mode) || "pc".equals(mode) ? mode : null;
     }
 
     /** SystemUI's state: the bar hidden (an application's immersive mode), the keyboard shown. */
@@ -164,10 +165,16 @@ final class NavBar {
         return mSmallestWidthDp;
     }
 
-    /** What the host draws: "buttons", "gestures", or "none" on a screen SystemUI draws the bar of. */
+    /** What the host draws: "buttons", "gestures", "taskbar", or "none" on a screen SystemUI draws the bar of. */
     String kind() {
         if (!mLarge) return "none";
+        if (taskbar()) return "taskbar";
         return mGestures ? "gestures" : "buttons";
+    }
+
+    /** PC mode's taskbar, which the host draws: it has the buttons in either navigation mode. */
+    private boolean taskbar() {
+        return "pc".equals(mHostMode);
     }
 
     /** Whether the host draws the bar now: its window is there, shown, and left to the host. */
@@ -260,7 +267,7 @@ final class NavBar {
      */
     private WindowManager.LayoutParams params() {
         int navigation = navigationInset();
-        int gestures = mHostMode != null && mGestures ? dimension("navigation_bar_gesture_height", 32) : navigation;
+        int gestures = gestureBar() ? dimension("navigation_bar_gesture_height", 32) : navigation;
         int height = Math.max(navigation, gestures);
         int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
         if (mHostMode != null) flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
@@ -275,8 +282,8 @@ final class NavBar {
         params.privateFlags |= WindowManager.LayoutParams.PRIVATE_FLAG_NO_MOVE_ANIMATION;
         params.receiveInsetsIgnoringZOrder = true;
         // The same five sources in every state: WindowManager keeps a window's set.
-        boolean gestureBar = mHostMode != null && mGestures;
-        int side = gestureBar ? backGestureInset() : 0;
+        boolean gestureBar = gestureBar();
+        int side = mHostMode != null && mGestures ? backGestureInset() : 0;
         params.providedInsets = new InsetsFrameProvider[] {
                 new InsetsFrameProvider(mInsetsOwner, 0, WindowInsets.Type.navigationBars())
                         .setInsetsSize(Insets.of(0, 0, 0, navigation))
@@ -304,10 +311,18 @@ final class NavBar {
         return mode == NAVIGATION_GESTURES;
     }
 
-    /** The bar's own height: the gesture pill's, or the buttons' (Android's own resources, which the mode overlays). */
+    /** The host draws the gesture pill. */
+    private boolean gestureBar() {
+        return mHostMode != null && mGestures && !taskbar();
+    }
+
+    /**
+     * The bar's own height: the taskbar's, the gesture pill's, or the
+     * buttons' (Android's own resources, which the mode overlays).
+     */
     private int navigationInset() {
-        return mHostMode != null && mGestures
-                ? dimension("navigation_bar_height", 24) : buttonsHeight();
+        if (taskbar()) return dimension("taskbar_frame_height", 56);
+        return gestureBar() ? dimension("navigation_bar_height", 24) : buttonsHeight();
     }
 
     private int buttonsHeight() {

@@ -40,7 +40,9 @@ import java.util.function.Supplier;
  * Recents button, and does what the host asks. Its window is the display-layer
  * region REGION, which the host fills with the native Home. On a large screen
  * the host draws the navigation bar (NavBar) in the mode it says
- * (`launcher.mode`), and hears what to draw (`launcher.bar`).
+ * (`launcher.mode`), and hears what to draw (`launcher.bar`); in PC mode the
+ * applications are WM Shell's desktop windows (TaskWatcher) and the bar is the
+ * host's taskbar.
  *
  * HomeActivity starts it, as Android starts the home screen; once HOME is
  * another application's, it tells the host (`launcher.role`) and stops
@@ -105,7 +107,7 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
      * Back close them.
      */
     private boolean mCards;
-    /** The host's mode (`launcher.mode`): "phone", "tablet"; null while no host said. */
+    /** The host's mode (`launcher.mode`): "phone", "tablet", "pc"; null while no host said. */
     private String mMode;
     private String mLastBar;
 
@@ -405,10 +407,15 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
 
     // ---- The navigation bar of a large screen (NavBar), main thread ----
 
-    /** The host's mode: the host draws the navigation bar while it says one. */
+    /**
+     * The host's mode: the host draws the navigation bar while it says one.
+     * PC mode begins and ends as a host says so; a host that goes leaves
+     * the windows as they are.
+     */
     private void setMode(String mode) {
         mMode = mode;
         mLastBar = null;
+        if (mode != null) mTasks.setDesktop(mode.equals("pc"));
         NavBar bar = NavBar.current();
         if (bar != null) bar.setHostMode(hostMode());
     }
@@ -494,6 +501,9 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
             case "launcher.back":
                 if (!Shell.back()) Log.w(TAG, "launcher.back: no SystemUI to go back with");
                 break;
+            case "launcher.panel":
+                Shell.panel(header.optString("panel", ""));
+                break;
             case "launcher.home.go":
                 goHome(false);
                 break;
@@ -538,7 +548,9 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
         }
         try {
             if (type.equals("launcher.open")) {
-                mLauncherApps.startMainActivity(component, profile, null, null);
+                if (!mTasks.openInDesktop(component, profile)) {
+                    mLauncherApps.startMainActivity(component, profile, null, null);
+                }
             } else {
                 mLauncherApps.startAppDetailsActivity(component, profile, null, null);
             }

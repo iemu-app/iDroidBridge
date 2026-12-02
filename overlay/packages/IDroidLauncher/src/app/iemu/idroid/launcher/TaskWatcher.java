@@ -2,15 +2,25 @@
 package app.iemu.idroid.launcher;
 
 import android.app.ActivityManager;
+import android.app.ActivityOptions;
 import android.app.ActivityTaskManager;
+import android.app.PendingIntent;
 import android.app.TaskStackListener;
+import android.app.WindowConfiguration;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.pm.LauncherApps;
 import android.content.pm.PackageManager;
 import android.os.Handler;
 import android.os.RemoteException;
+import android.os.UserHandle;
 import android.util.Log;
+import android.view.Display;
 
+import com.android.wm.shell.desktopmode.IDesktopTaskListener;
+import com.android.wm.shell.desktopmode.api.IDesktopMode;
+import com.android.wm.shell.shared.desktopmode.DesktopModeTransitionSource;
+import com.android.wm.shell.shared.desktopmode.DesktopTaskToFrontReason;
 import com.android.wm.shell.splitscreen.ISplitScreen;
 import com.android.wm.shell.splitscreen.ISplitScreenListener;
 
@@ -20,7 +30,7 @@ import org.json.JSONObject;
 
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,8 +42,11 @@ import java.util.Set;
  * every change, and only a list or front task that differs from the last one
  * sent goes to the host. The host's commands act on a task of that list only.
  * The two tasks WM Shell's split screen shows together are each other's
- * `split`, as its listener tells their stages. Everything but start and stop
- * runs on the handler's thread.
+ * `split`, as its listener tells their stages. In PC mode each task says its
+ * window too, and the host's commands go to WM Shell's desktop windows; a
+ * task in front as PC mode begins becomes a desktop window, and every desktop
+ * window fills the screen again as it ends. Everything but start and stop runs
+ * on the handler's thread.
  */
 final class TaskWatcher implements Shell.Listener {
     /** Changes come in bursts (an application starting moves several activities). */
@@ -55,13 +68,29 @@ final class TaskWatcher implements Shell.Listener {
     private final Runnable mRefresh = this::refresh;
     /** Activity labels by component, for tasks that name none of their own. */
     private final Map<ComponentName, String> mLabels = new HashMap<>();
-    private volatile Set<Integer> mListed = Collections.emptySet();
+    private volatile Map<Integer, RecentTasks.Entry> mListed = Collections.emptyMap();
     private String mLastSent;
     private boolean mRegistered;
     /** The split screen the listener is registered with; null without one. */
     private ISplitScreen mSplitScreen;
     /** The tasks in a split screen stage, by id, the one placed last at the end. */
     private final LinkedHashMap<Integer, Integer> mStages = new LinkedHashMap<>();
+    /** PC mode: the tasks are desktop windows. */
+    private volatile boolean mDesktop;
+    /** The desktop windows the listener is set on; null without one. */
+    private IDesktopMode mDesktopMode;
+
+    private final IDesktopTaskListener.Stub mDesktopListener = new IDesktopTaskListener.Stub() {
+        @Override
+        public void onTasksVisibilityChanged(int displayId, int visibleTasksCount) {
+            mHandler.post(TaskWatcher.this::changed);
+        }
+
+        @Override
+        public void onActiveDeskChanged(int displayId, int newActiveDesk, int oldActiveDesk) {
+            mHandler.post(TaskWatcher.this::changed);
+        }
+    };
 
     private final ISplitScreenListener.Stub mSplitListener = new ISplitScreenListener.Stub() {
         @Override
@@ -141,15 +170,124 @@ final class TaskWatcher implements Shell.Listener {
                 mSplitScreen = null;
             }
             mStages.clear();
+            listenToDesktop(null);
             mRegistered = false;
-            mListed = Collections.emptySet();
+            mListed = Collections.emptyMap();
         });
     }
 
-    /** SystemUI handed new interfaces: the split screen listener goes to the new one. */
+    /** SystemUI handed new interfaces: the listeners go to the new ones. */
     @Override
     public void shellChanged() {
-        mHandler.post(this::listenToSplitScreen);
+        mHandler.post(() -> {
+            listenToSplitScreen();
+            if (mRegistered && mDesktop) listenToDesktop(Shell.desktopMode());
+        });
+    }
+
+    /** Handler thread: the desktop listener is set on `desktop` alone (none for null). */
+    private void listenToDesktop(IDesktopMode desktop) {
+        if (desktop == mDesktopMode) return;
+        if (mDesktopMode != null) {
+            try {
+                mDesktopMode.setTaskListener(null);
+            } catch (RemoteException | RuntimeException e) {
+                Shell.failed("setTaskListener", e);
+            }
+        }
+        mDesktopMode = null;
+        if (desktop == null) return;
+        try {
+            desktop.setTaskListener(mDesktopListener);
+            mDesktopMode = desktop;
+        } catch (RemoteException | RuntimeException e) {
+            Shell.failed("setTaskListener", e);
+        }
+    }
+
+    /**
+     * PC mode begins (true) or ends: as it begins, the application in front
+     * becomes a desktop window; as it ends, every desktop window fills the
+     * screen again, the one in front last.
+     */
+    void setDesktop(boolean desktop) {
+        mHandler.post(() -> {
+            if (desktop == mDesktop) return;
+            mDesktop = desktop;
+            IDesktopMode shell = Shell.desktopMode();
+            listenToDesktop(desktop && mRegistered ? shell : null);
+            changed();
+            if (shell == null) {
+                Log.w(NativeHome.TAG, "desktop: SystemUI handed no desktop windows");
+                return;
+            }
+            try {
+                List<ActivityManager.RunningTaskInfo> running =
+                        mContext.getSystemService(ActivityManager.class).getRunningTasks(1);
+                RunningTaskFront front = RunningTaskFront.of(running, mContext.getPackageName());
+                if (desktop) {
+                    if (front != null && !front.freeform) {
+                        shell.moveToDesktop(front.id, DesktopModeTransitionSource.TASKBAR, null, null);
+                    }
+                    return;
+                }
+                List<RecentTasks.Entry> entries = RecentTasks.load(mContext);
+                for (int index = entries.size() - 1; index >= 0; index--) {
+                    RecentTasks.Entry entry = entries.get(index);
+                    if (entry.running && entry.freeform) {
+                        shell.moveToFullscreen(entry.id, DesktopModeTransitionSource.TASKBAR, null);
+                    }
+                }
+            } catch (RemoteException | RuntimeException e) {
+                Shell.failed(desktop ? "moveToDesktop" : "moveToFullscreen", e);
+            }
+        });
+    }
+
+    /** The task in front, if it is an application's of the list's kind. */
+    private static final class RunningTaskFront {
+        final int id;
+        final boolean freeform;
+
+        private RunningTaskFront(int id, boolean freeform) {
+            this.id = id;
+            this.freeform = freeform;
+        }
+
+        static RunningTaskFront of(List<ActivityManager.RunningTaskInfo> running, String ownPackage) {
+            if (running.isEmpty()) return null;
+            ActivityManager.RunningTaskInfo info = running.get(0);
+            if (info.getActivityType() != WindowConfiguration.ACTIVITY_TYPE_STANDARD) return null;
+            ComponentName component = info.baseActivity;
+            if (component != null && ownPackage.equals(component.getPackageName())) return null;
+            return new RunningTaskFront(info.taskId,
+                    info.getWindowingMode() == WindowConfiguration.WINDOWING_MODE_FREEFORM);
+        }
+    }
+
+    /**
+     * PC mode's launcher.open: the launcher activity opens in a desktop
+     * window (as Launcher3's taskbar opens one); false when it cannot be,
+     * for the caller to open it as ever.
+     */
+    boolean openInDesktop(ComponentName component, UserHandle user) {
+        IDesktopMode shell = Shell.desktopMode();
+        if (!mDesktop || shell == null) return false;
+        mHandler.post(() -> {
+            try {
+                PendingIntent intent = mContext.getSystemService(LauncherApps.class)
+                        .getMainActivityLaunchIntent(component, null, user);
+                if (intent == null) {
+                    Log.w(NativeHome.TAG, "desktop: no launch intent for " + component.flattenToShortString());
+                    return;
+                }
+                shell.startLaunchIntentTransition(intent, ActivityOptions.makeBasic().toBundle(),
+                        Display.DEFAULT_DISPLAY);
+            } catch (RemoteException | RuntimeException e) {
+                Shell.failed("startLaunchIntentTransition", e);
+            }
+        });
+        return true;
     }
 
     /** Handler thread: registers the listener with the split screen SystemUI handed last. */
@@ -203,8 +341,9 @@ final class TaskWatcher implements Shell.Listener {
             Log.w(NativeHome.TAG, "tasks: " + e);
             return;
         }
-        Set<Integer> listed = new HashSet<>();
-        for (RecentTasks.Entry entry : entries) listed.add(entry.id);
+        Map<Integer, RecentTasks.Entry> byId = new HashMap<>();
+        for (RecentTasks.Entry entry : entries) byId.put(entry.id, entry);
+        Set<Integer> listed = byId.keySet();
         int[] pair = splitPair(listed);
         JSONArray tasks = new JSONArray();
         try {
@@ -214,9 +353,12 @@ final class TaskWatcher implements Shell.Listener {
                 if (pair != null && (entry.id == pair[0] || entry.id == pair[1])) {
                     task.put("split", entry.id == pair[0] ? pair[1] : pair[0]);
                 }
+                if (mDesktop) {
+                    task.put("running", entry.running).put("visible", entry.visible).put("freeform", entry.freeform);
+                }
                 tasks.put(task);
             }
-            mListed = listed;
+            mListed = byId;
             // HOME, or a task the list leaves out, in front: none of the cards is.
             JSONObject header = new JSONObject().put("t", "launcher.tasks").put("tasks", tasks)
                     .put("foreground", front != null && listed.contains(front) ? front : JSONObject.NULL);
@@ -266,7 +408,7 @@ final class TaskWatcher implements Shell.Listener {
      */
     void split(int first, int second) {
         mHandler.post(() -> {
-            if (first == second || !mListed.contains(first) || !mListed.contains(second)) {
+            if (first == second || !mListed.containsKey(first) || !mListed.containsKey(second)) {
                 Log.w(NativeHome.TAG, "launcher.split: tasks " + first + " and " + second + " are not two of the cards");
                 return;
             }
@@ -284,18 +426,33 @@ final class TaskWatcher implements Shell.Listener {
         });
     }
 
-    /** The host's `launcher.task`: brings a listed task to the front, or removes it. */
+    /**
+     * The host's `launcher.task`: brings a listed task to the front, removes
+     * it, or in PC mode minimizes its desktop window. In PC mode a desktop
+     * window comes to the front restored, and another open task comes to the
+     * front as one.
+     */
     void command(int id, String action) {
         mHandler.post(() -> {
-            if (!mListed.contains(id)) {
+            RecentTasks.Entry entry = mListed.get(id);
+            if (entry == null) {
                 Log.w(NativeHome.TAG, "launcher.task: task " + id + " is not one of the cards");
                 return;
             }
+            IDesktopMode desktop = mDesktop ? Shell.desktopMode() : null;
             try {
                 if ("front".equals(action)) {
-                    ActivityTaskManager.getService().startActivityFromRecents(id, null);
+                    if (desktop != null && entry.freeform) {
+                        desktop.showDesktopApp(id, null, DesktopTaskToFrontReason.TASKBAR_TAP);
+                    } else if (desktop != null && entry.running) {
+                        desktop.moveToDesktop(id, DesktopModeTransitionSource.TASKBAR, null, null);
+                    } else {
+                        ActivityTaskManager.getService().startActivityFromRecents(id, null);
+                    }
                 } else if ("remove".equals(action)) {
                     ActivityTaskManager.getService().removeTask(id);
+                } else if ("minimize".equals(action) && desktop != null && entry.freeform) {
+                    desktop.minimizeDesktopApp(id);
                 }
             } catch (RemoteException | RuntimeException e) {
                 Log.w(NativeHome.TAG, "launcher.task " + action + " " + id + ": " + e);

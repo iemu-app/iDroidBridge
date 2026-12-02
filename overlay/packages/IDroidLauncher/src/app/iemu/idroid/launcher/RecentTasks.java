@@ -3,6 +3,7 @@ package app.iemu.idroid.launcher;
 
 import android.app.ActivityManager;
 import android.app.ActivityTaskManager;
+import android.app.WindowConfiguration;
 import android.content.ComponentName;
 import android.content.Context;
 import android.os.UserHandle;
@@ -25,12 +26,20 @@ final class RecentTasks {
         final int user;
         /** The label the task gave itself (TaskDescription), null without one. */
         final CharSequence label;
+        /** It has an activity (it is open), shows, and is a desktop window (freeform). */
+        final boolean running;
+        final boolean visible;
+        final boolean freeform;
 
-        Entry(int id, ComponentName component, int user, CharSequence label) {
+        Entry(int id, ComponentName component, int user, CharSequence label, boolean running, boolean visible,
+                boolean freeform) {
             this.id = id;
             this.component = component;
             this.user = user;
             this.label = label;
+            this.running = running;
+            this.visible = visible;
+            this.freeform = freeform;
         }
     }
 
@@ -45,7 +54,8 @@ final class RecentTasks {
                     ? info.baseIntent.getComponent() : info.baseActivity;
             if (component != null && context.getPackageName().equals(component.getPackageName())) continue;
             CharSequence label = info.taskDescription != null ? info.taskDescription.getLabel() : null;
-            entries.add(new Entry(info.taskId, component, info.userId, label));
+            entries.add(new Entry(info.taskId, component, info.userId, label, info.isRunning, info.isVisible,
+                    info.getWindowingMode() == WindowConfiguration.WINDOWING_MODE_FREEFORM));
         }
         return entries;
     }

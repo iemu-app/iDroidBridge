@@ -8,6 +8,7 @@ import android.util.Log;
 import android.view.Display;
 
 import com.android.systemui.shared.recents.ISystemUiProxy;
+import com.android.wm.shell.desktopmode.api.IDesktopMode;
 import com.android.wm.shell.splitscreen.ISplitScreen;
 
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -15,10 +16,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 /**
  * The interfaces SystemUI hands the recents component in
  * ILauncherProxy.onInitialize (RecentsService), each under its descriptor:
- * WM Shell's (split screen) and SystemUI's own (ISystemUiProxy). SystemUI
- * hands new ones whenever it binds again (its restart, the user's), and the
- * old ones stop answering; the listeners hear each new set on the thread
- * that handed it.
+ * WM Shell's (split screen, desktop windows) and SystemUI's own
+ * (ISystemUiProxy). SystemUI hands new ones whenever it binds again (its
+ * restart, the user's), and the old ones stop answering; the listeners hear
+ * each new set on the thread that handed it.
  */
 final class Shell {
     interface Listener {
@@ -27,6 +28,7 @@ final class Shell {
 
     private static volatile ISystemUiProxy sSystemUi;
     private static volatile ISplitScreen sSplitScreen;
+    private static volatile IDesktopMode sDesktopMode;
     private static final CopyOnWriteArrayList<Listener> sListeners = new CopyOnWriteArrayList<>();
 
     private Shell() {}
@@ -34,7 +36,9 @@ final class Shell {
     static void initialize(Bundle params) {
         sSystemUi = ISystemUiProxy.Stub.asInterface(binder(params, ISystemUiProxy.DESCRIPTOR));
         sSplitScreen = ISplitScreen.Stub.asInterface(binder(params, ISplitScreen.DESCRIPTOR));
-        Log.i(NativeHome.TAG, "shell: split screen " + (sSplitScreen != null ? "offered" : "not offered"));
+        sDesktopMode = IDesktopMode.Stub.asInterface(binder(params, IDesktopMode.DESCRIPTOR));
+        Log.i(NativeHome.TAG, "shell: split screen " + (sSplitScreen != null ? "offered" : "not offered")
+                + ", desktop windows " + (sDesktopMode != null ? "offered" : "not offered"));
         for (Listener listener : sListeners) listener.shellChanged();
     }
 
@@ -53,6 +57,23 @@ final class Shell {
     /** WM Shell's split screen; null before SystemUI bound the recents service, or without one. */
     static ISplitScreen splitScreen() {
         return sSplitScreen;
+    }
+
+    /** WM Shell's desktop windows; null where the device cannot enter desktop mode. */
+    static IDesktopMode desktopMode() {
+        return sDesktopMode;
+    }
+
+    /** Opens SystemUI's notifications ("notifications") or quick settings ("settings"), or closes them. */
+    static void panel(String panel) {
+        ISystemUiProxy systemUi = sSystemUi;
+        if (systemUi == null) return;
+        try {
+            if ("notifications".equals(panel)) systemUi.toggleNotificationPanel();
+            else if ("settings".equals(panel)) systemUi.toggleQuickSettingsPanel();
+        } catch (RemoteException | RuntimeException e) {
+            failed("panel " + panel, e);
+        }
     }
 
     /**

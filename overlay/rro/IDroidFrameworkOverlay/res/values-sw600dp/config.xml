@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Android's desktop windows on a large screen, which PC mode uses (WM Shell's
+         DesktopState also needs the platform's enable_desktop_windowing_mode flag, which
+         the release has, and the freeform window management feature, which the product
+         declares). A phone's screen keeps the platform's false. -->
+    <bool name="config_isDesktopModeSupported">true</bool>
+    <bool name="config_canInternalDisplayHostDesktops">true</bool>
+</resources>
