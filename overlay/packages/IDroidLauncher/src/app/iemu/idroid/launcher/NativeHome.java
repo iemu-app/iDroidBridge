@@ -28,6 +28,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * The home screen's side of the device's native launcher (host services
@@ -184,7 +185,13 @@ final class NativeHome implements HostRelay.Listener {
         Log.i(TAG, "native launcher: started");
         mRelay.bind();
         mLauncherApps.registerCallback(mPackages, mMain);
-        mRoles.addOnRoleHoldersChangedListenerAsUser(mContext.getMainExecutor(), mRoleListener, Process.myUserHandle());
+        try {
+            mRoles.addOnRoleHoldersChangedListenerAsUser(mContext.getMainExecutor(), mRoleListener,
+                    Process.myUserHandle());
+        } catch (SecurityException e) {
+            // Without OBSERVE_ROLE_HOLDERS it runs on when HOME is another's; the home screen must not fail.
+            Log.w(TAG, "native launcher: HOME changes go unheard: " + e);
+        }
         mContext.registerReceiver(mLocale, new IntentFilter(Intent.ACTION_LOCALE_CHANGED), Context.RECEIVER_NOT_EXPORTED);
         mContext.getContentResolver().registerContentObserver(
                 Settings.Secure.getUriFor(NAVIGATION_MODE), false, mNavigationMode);
@@ -210,7 +217,11 @@ final class NativeHome implements HostRelay.Listener {
         mRunning = false;
         mRelay.unbind();
         mLauncherApps.unregisterCallback(mPackages);
-        mRoles.removeOnRoleHoldersChangedListenerAsUser(mRoleListener, Process.myUserHandle());
+        try {
+            mRoles.removeOnRoleHoldersChangedListenerAsUser(mRoleListener, Process.myUserHandle());
+        } catch (SecurityException e) {
+            Log.w(TAG, "native launcher: " + e);
+        }
         mContext.unregisterReceiver(mLocale);
         mContext.getContentResolver().unregisterContentObserver(mNavigationMode);
         stopWaitingForUnlock();
@@ -253,7 +264,16 @@ final class NativeHome implements HostRelay.Listener {
 
     /** Files thread. */
     private void reload() {
-        announce(mAppFiles.reload());
+        files(mAppFiles::reload);
+    }
+
+    /** Files thread: rewrites files and tells the host which; a failure costs the files, not the home screen. */
+    private void files(Supplier<Set<String>> work) {
+        try {
+            announce(work.get());
+        } catch (RuntimeException e) {
+            Log.w(TAG, "files: " + e);
+        }
     }
 
     /** Files thread: the host reads the files again. */
@@ -370,9 +390,7 @@ final class NativeHome implements HostRelay.Listener {
                 goHome();
                 break;
             case "launcher.layout":
-                mFiles.post(() -> {
-                    if (mAppFiles.writeLayout(body)) announce(Set.of(AppFiles.LAYOUT));
-                });
+                mFiles.post(() -> files(() -> mAppFiles.writeLayout(body) ? Set.of(AppFiles.LAYOUT) : Set.of()));
                 break;
             case "launcher.appearance":
                 mDarkIcons = header.optBoolean("darkIcons", false);
@@ -386,7 +404,7 @@ final class NativeHome implements HostRelay.Listener {
     @Override
     public void badges(JSONObject counts) {
         if (!mRunning) return;
-        mFiles.post(() -> announce(mAppFiles.badges(counts)));
+        mFiles.post(() -> files(() -> mAppFiles.badges(counts)));
     }
 
     /** Opens an application, or its details, for a launcher activity of one of the user's profiles. */

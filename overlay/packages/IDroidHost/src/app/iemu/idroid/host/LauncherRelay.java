@@ -79,21 +79,25 @@ public final class LauncherRelay extends Service {
     }
 
     private static boolean handle(Message message) {
-        switch (message.what) {
-            case REGISTER:
-                register(message.replyTo, message.sendingUid);
-                break;
-            case UNREGISTER:
-                if (sClient != null && message.replyTo != null
-                        && message.replyTo.getBinder() == sClient.getBinder()) {
-                    forget(false);
-                }
-                break;
-            case SEND:
-                if (sClient != null && message.sendingUid == sClientUid) send(message.getData());
-                break;
-            default:
-                break;
+        try {
+            switch (message.what) {
+                case REGISTER:
+                    register(message.replyTo, message.sendingUid);
+                    break;
+                case UNREGISTER:
+                    if (sClient != null && message.replyTo != null
+                            && message.replyTo.getBinder() == sClient.getBinder()) {
+                        forget(false);
+                    }
+                    break;
+                case SEND:
+                    if (sClient != null && message.sendingUid == sClientUid) send(message.getData());
+                    break;
+                default:
+                    break;
+            }
+        } catch (RuntimeException e) {
+            Log.w(HostLink.TAG, "launcher: message " + message.what + ": " + e);
         }
         return true;
     }

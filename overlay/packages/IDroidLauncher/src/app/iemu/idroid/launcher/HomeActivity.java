@@ -7,6 +7,7 @@ import android.content.res.Configuration;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -34,6 +35,8 @@ public final class HomeActivity extends Activity implements NativeHome.Home {
     private static final int MODE_REGION = 1;
     private static final int MODE_GRID = 2;
 
+    /** The region could not be named (no library): the grid stands in for good. */
+    private static boolean sNoRegion;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private boolean mHostSaid;
     private final Runnable mNoHost = () -> {
@@ -135,6 +138,7 @@ public final class HomeActivity extends Activity implements NativeHome.Home {
     }
 
     private void show(int mode) {
+        if (sNoRegion) mode = MODE_GRID;
         if (mode == mMode) return;
         mMode = mode;
         mRoot.removeAllViews();
@@ -150,7 +154,14 @@ public final class HomeActivity extends Activity implements NativeHome.Home {
             region.getHolder().addCallback(new SurfaceHolder.Callback() {
                 @Override
                 public void surfaceCreated(SurfaceHolder holder) {
-                    Region.name(holder.getSurface());
+                    try {
+                        Region.name(holder.getSurface());
+                    } catch (LinkageError e) {
+                        // No library to name the region with: Android's grid is a home screen still.
+                        Log.e(NativeHome.TAG, "the home screen's region: " + e);
+                        sNoRegion = true;
+                        mHandler.post(() -> show(MODE_GRID));
+                    }
                 }
 
                 @Override

@@ -91,7 +91,11 @@ final class HostRelay {
 
     void bind() {
         if (mBound) return;
-        mBound = mContext.bindService(new Intent().setComponent(SERVICE), mConnection, Context.BIND_AUTO_CREATE);
+        try {
+            mBound = mContext.bindService(new Intent().setComponent(SERVICE), mConnection, Context.BIND_AUTO_CREATE);
+        } catch (SecurityException e) {
+            Log.w(NativeHome.TAG, "relay: " + e);
+        }
         if (!mBound) Log.w(NativeHome.TAG, "relay: cannot bind " + SERVICE.flattenToShortString());
     }
 
@@ -131,29 +135,26 @@ final class HostRelay {
         }
     }
 
+    /** A message from the relay; one the home screen cannot follow is logged, never fatal. */
     private boolean handle(Message message) {
         Bundle data = message.getData();
-        switch (message.what) {
-            case HOST:
-                mNativeLauncher = data.getBoolean("connected") && data.getBoolean("launcher");
-                mListener.hostChanged(data.getBoolean("connected"), data.getBoolean("launcher"));
-                break;
-            case RECEIVE:
-                try {
+        try {
+            switch (message.what) {
+                case HOST:
+                    mNativeLauncher = data.getBoolean("connected") && data.getBoolean("launcher");
+                    mListener.hostChanged(data.getBoolean("connected"), data.getBoolean("launcher"));
+                    break;
+                case RECEIVE:
                     mListener.received(new JSONObject(data.getString("header", "{}")), data.getByteArray("body"));
-                } catch (JSONException e) {
-                    Log.w(NativeHome.TAG, "relay: a message that is not JSON: " + e);
-                }
-                break;
-            case BADGES:
-                try {
+                    break;
+                case BADGES:
                     mListener.badges(new JSONObject(data.getString("badges", "{}")));
-                } catch (JSONException e) {
-                    Log.w(NativeHome.TAG, "relay: badges that are not JSON: " + e);
-                }
-                break;
-            default:
-                break;
+                    break;
+                default:
+                    break;
+            }
+        } catch (JSONException | RuntimeException e) {
+            Log.w(NativeHome.TAG, "relay: message " + message.what + ": " + e);
         }
         return true;
     }
