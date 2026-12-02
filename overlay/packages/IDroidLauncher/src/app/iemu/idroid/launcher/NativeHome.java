@@ -54,6 +54,9 @@ final class NativeHome implements HostRelay.Listener {
     /** Applications change in bursts (an update removes and adds). */
     private static final long PACKAGES_SETTLE_MS = 300;
 
+    /** Marks the HOME intent that brings the home screen in front of an application for the host's cards. */
+    static final String EXTRA_CARDS = "app.iemu.idroid.launcher.extra.CARDS";
+
     /** The home screen's window, as HomeActivity shows it. */
     interface Home {
         /** Whether a host shows the native launcher: true, false, or null while no host has said. */
@@ -61,6 +64,9 @@ final class NativeHome implements HostRelay.Listener {
 
         /** Dark status bar icons over the native Home, as the host asks. */
         void appearance(boolean darkIcons);
+
+        /** The host's cards opened or closed over the home screen: Back closes them while they are open. */
+        void cards(boolean shown);
     }
 
     private static volatile NativeHome sInstance;
@@ -87,6 +93,12 @@ final class NativeHome implements HostRelay.Listener {
     private boolean mWaitingForUnlock;
     /** A launcher.open the host sent before the user was unlocked. */
     private JSONObject mPendingOpen;
+    /**
+     * The host shows its cards (launcher.cards): the home screen is in front
+     * under them, as Launcher3's is under its overview, so Android's Home and
+     * Back close them.
+     */
+    private boolean mCards;
 
     private final Runnable mReload = this::reload;
 
@@ -229,6 +241,7 @@ final class NativeHome implements HostRelay.Listener {
         mFiles.removeCallbacks(mReload);
         mPendingOpen = null;
         mLastHome = null;
+        setCards(false);
     }
 
     private boolean homeIsLauncher() {
@@ -293,6 +306,32 @@ final class NativeHome implements HostRelay.Listener {
         mHome = home;
         home.hostChanged(mNativeLauncher);
         home.appearance(mDarkIcons);
+        home.cards(mCards);
+    }
+
+    private void setCards(boolean shown) {
+        if (mCards == shown) return;
+        mCards = shown;
+        if (mHome != null) mHome.cards(shown);
+    }
+
+    /**
+     * A HOME intent reached the home screen. Unless it is the one that brings
+     * the home screen under the host's cards, it is Android's Home (the
+     * button, the gesture's result, an application's intent): the cards close.
+     */
+    void homeIntent(Intent intent) {
+        if (intent != null && intent.getBooleanExtra(EXTRA_CARDS, false)) return;
+        if (!mCards) return;
+        setCards(false);
+        overview("hide");
+    }
+
+    /** Back over the host's cards: they close and the task they opened over returns. */
+    void back() {
+        if (!mCards) return;
+        setCards(false);
+        overview("back");
     }
 
     void detach(Home home) {
@@ -360,6 +399,7 @@ final class NativeHome implements HostRelay.Listener {
         if (!mRunning) return;
         // A host that went away leaves the window as it is; the next one decides.
         if (connected) mNativeLauncher = nativeLauncher;
+        if (!connected) setCards(false);
         if (mHome != null) mHome.hostChanged(mNativeLauncher);
         if (connected && nativeLauncher) {
             Log.i(TAG, "native launcher: the host shows it");
@@ -387,7 +427,11 @@ final class NativeHome implements HostRelay.Listener {
                 mTasks.command(header.optInt("id", -1), header.optString("action", ""));
                 break;
             case "launcher.home.go":
-                goHome();
+                goHome(false);
+                break;
+            case "launcher.cards":
+                setCards(header.optBoolean("shown", false));
+                if (mCards) goHome(true);
                 break;
             case "launcher.layout":
                 mFiles.post(() -> files(() -> mAppFiles.writeLayout(body) ? Set.of(AppFiles.LAYOUT) : Set.of()));
@@ -435,9 +479,10 @@ final class NativeHome implements HostRelay.Listener {
         }
     }
 
-    private void goHome() {
+    private void goHome(boolean cards) {
         Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (cards) home.putExtra(EXTRA_CARDS, true);
         try {
             mContext.startActivity(home);
         } catch (RuntimeException e) {

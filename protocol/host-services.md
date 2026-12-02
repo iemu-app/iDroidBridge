@@ -382,7 +382,7 @@ host 重新連上時，guest 為每個還在的 WebView 再送一次 `webview.cr
 
 ### 原生啟動器（`launcher`，版本 1）
 
-Android 的主畫面是 iDroid 的 `app.iemu.idroid.launcher`（`IDroidLauncher`）時，主畫面與多工卡片由裝置原生繪製。App 不能用 vsock：主畫面綁定 `app.iemu.idroid.host` 的 `LauncherRelay`（signature 權限 `app.iemu.idroid.host.permission.LAUNCHER`），以 `Messenger` 往來，relay 把 `launcher.*` 原樣轉到這條通道。guest 的 `caps` 有 `launcher` 與 `launcher.info`（host 可以送 `launcher.info`）。
+Android 的主畫面是 iDroid 的 `app.iemu.idroid.launcher`（`IDroidLauncher`）時，主畫面與多工卡片由裝置原生繪製。App 不能用 vsock：主畫面綁定 `app.iemu.idroid.host` 的 `LauncherRelay`（signature 權限 `app.iemu.idroid.host.permission.LAUNCHER`），以 `Messenger` 往來，relay 把 `launcher.*` 原樣轉到這條通道。guest 的 `caps` 有 `launcher`、`launcher.info`（host 可以送 `launcher.info`）與 `launcher.cards`（host 可以送 `launcher.cards`，guest 會送 `launcher.overview` 的 `back`）。
 
 - 主畫面 activity 的視窗透明、延伸到系統列與瀏海之下，整個由一個 display-layer 區域（固定 id 0xC000，在 WebView 的 0x10000 之下）填滿，host 在這裡畫原生主畫面；狀態列、通知欄、浮動視窗、對話框、鍵盤畫在它上面。host 開機完成後才連上，在那之前主畫面已經是這個區域；host 的 `hello` 沒有 `launcher`，或 20 秒內沒有 host 連上時，主畫面改顯示 Android 自己的 app 格子，最近使用鍵開 Android 自己的清單，guest 不送任何 `launcher.*`。
 - 只有 Android 以它為 HOME 啟動時它才運作；HOME 換成別的 app（ROLE_HOME）時它送 `launcher.role` `false` 後全部停止，只留 SystemUI 為最近使用鍵綁的 `QUICKSTEP_SERVICE`。
@@ -398,11 +398,12 @@ Android 的主畫面是 iDroid 的 `app.iemu.idroid.launcher`（`IDroidLauncher`
 | `launcher.home` | guest → host | `visible`、`region`、`nav`（`buttons`、`gestures`；兩鍵模式算 `buttons`）、`gestureInset` | 主畫面 activity resumed 且顯示區域時 `visible` 為 true；`gestureInset` 是底部 mandatory system gesture inset 的像素（手勢模式是手勢區，按鍵模式是導覽列高度）。有變才送，`hello` 後重送；主畫面的程序死掉時 `IDroidHost` 代送 `visible: false` |
 | `launcher.files` | guest → host | `changed`（`apps`、`icons`、`layout`）、`generation` | 檔案改寫了，host 重新讀取 |
 | `launcher.tasks` | guest → host | `tasks`：`id`、可省略的 `component`、`label`、`user`；`foreground` | 最近使用的工作（最新的在前，最多 32 個，不含主畫面），由 task stack listener 在有變時送，`hello` 後重送。`foreground` 是在最前面的工作，HOME 或清單外的工作在前面時是 `null` |
-| `launcher.overview` | guest → host | `action`（`toggle`、`show`、`hide`） | 三鍵模式的最近使用鍵、Alt+Tab；手勢模式的卡片完全由 host 處理 |
+| `launcher.overview` | guest → host | `action`（`toggle`、`show`、`hide`、`back`） | 三鍵模式的最近使用鍵、Alt+Tab；手勢模式的卡片完全由 host 處理。卡片開著時，Android 的 HOME（不帶卡片標記的 HOME intent）送 `hide`，返回送 `back`（關掉卡片，回到開卡片前在最前面的工作）；卡片開著時再按最近使用鍵（`toggle`）切到那個工作 |
 | `launcher.open` | host → guest | `component`、`user` | 開啟這個 launcher activity（只限主畫面 profile 裡的 launcher activity）；使用者解鎖前收到的等解鎖後開 |
 | `launcher.info` | host → guest | `component`、`user` | 開啟 Android 設定裡這個 app 的資訊 |
 | `launcher.task` | host → guest | `id`、`action`（`front`、`remove`） | 把工作帶到最前面，或移除它；只限上一次 `launcher.tasks` 列出的工作 |
 | `launcher.home.go` | host → guest | | 回到 Android 的 HOME |
+| `launcher.cards` | host → guest | `shown` | 卡片打開或關上。打開時主畫面以帶 `app.iemu.idroid.launcher.extra.CARDS` 的 HOME intent 回到最前面（像 Launcher3 的總覽），host 在送出前先擷取前景工作的畫面；之後 HOME 與返回作用在卡片上 |
 | `launcher.layout` | host → guest | body 是新的 `layout.json` | 主畫面驗證（最多 256 KiB、版本 1、`items`／`hidden` 是最多 4000 個 `component`＋`user` 的清單）後照原樣寫入，再送 `launcher.files`；不合格就丟棄 |
 | `launcher.appearance` | host → guest | `darkIcons` | 原生主畫面上狀態列（與導覽列）的圖示用深色 |
 

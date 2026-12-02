@@ -7,6 +7,7 @@ import android.content.res.Configuration;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -16,6 +17,8 @@ import android.view.Window;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 
 import app.iemu.idroid.sideband.Sideband;
 
@@ -28,7 +31,8 @@ import app.iemu.idroid.sideband.Sideband;
  * Android's grid of applications (AppGrid). Until a host says which, it is
  * the region, as the host connects only once Android has booted and draws a
  * region before it hears what fills it; the grid follows when no host has
- * connected for a while.
+ * connected for a while after the first home screen of the process, so a
+ * window made again later shows it at once.
  */
 public final class HomeActivity extends Activity implements NativeHome.Home {
     private static final long NO_HOST_MS = 20000;
@@ -37,6 +41,8 @@ public final class HomeActivity extends Activity implements NativeHome.Home {
 
     /** The region could not be named (no library): the grid stands in for good. */
     private static boolean sNoRegion;
+    /** When the process stops waiting for a host (uptime), from its first home screen on. */
+    private static long sNoHostAt;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private boolean mHostSaid;
     private final Runnable mNoHost = () -> {
@@ -47,6 +53,9 @@ public final class HomeActivity extends Activity implements NativeHome.Home {
     private int mMode = -1;
     private AppGrid mGrid;
     private boolean mDarkIcons;
+    /** Back closes the host's cards while they are open over the home screen. */
+    private final OnBackInvokedCallback mCardsBack = () -> mNative.back();
+    private boolean mCardsBackRegistered;
 
     /** The native half of Sideband, in the home screen's own library. */
     private static final class Region {
@@ -112,11 +121,25 @@ public final class HomeActivity extends Activity implements NativeHome.Home {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (mGrid != null) mGrid.scrollToTop();
+        mNative.homeIntent(intent);
     }
 
-    /** The home screen has nothing to go back to. */
+    /** The home screen has nothing to go back to, but the host's cards close. */
     @Override
     public void onBackPressed() {
+        mNative.back();
+    }
+
+    @Override
+    public void cards(boolean shown) {
+        if (shown == mCardsBackRegistered) return;
+        mCardsBackRegistered = shown;
+        OnBackInvokedDispatcher dispatcher = getOnBackInvokedDispatcher();
+        if (shown) {
+            dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, mCardsBack);
+        } else {
+            dispatcher.unregisterOnBackInvokedCallback(mCardsBack);
+        }
     }
 
     @Override
@@ -126,8 +149,14 @@ public final class HomeActivity extends Activity implements NativeHome.Home {
             mHandler.removeCallbacks(mNoHost);
             show(nativeLauncher ? MODE_REGION : MODE_GRID);
         } else if (mMode < 0) {
+            long now = SystemClock.uptimeMillis();
+            if (sNoHostAt == 0) sNoHostAt = now + NO_HOST_MS;
+            if (now >= sNoHostAt) {
+                show(MODE_GRID);
+                return;
+            }
             show(MODE_REGION);
-            mHandler.postDelayed(mNoHost, NO_HOST_MS);
+            mHandler.postDelayed(mNoHost, sNoHostAt - now);
         }
     }
 
