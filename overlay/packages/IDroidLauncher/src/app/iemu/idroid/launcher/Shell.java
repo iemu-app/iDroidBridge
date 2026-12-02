@@ -26,9 +26,14 @@ final class Shell {
         void shellChanged();
     }
 
+    /** QuickStepContract.SYSUI_STATE_*: the shade is fully open on its notifications or its quick settings. */
+    private static final long STATE_SHADE_EXPANDED = (1L << 2) | (1L << 11);
+
     private static volatile ISystemUiProxy sSystemUi;
     private static volatile ISplitScreen sSplitScreen;
     private static volatile IDesktopMode sDesktopMode;
+    /** SystemUI's state on the default display, as ILauncherProxy.onSystemUiStateChanged gives it. */
+    private static volatile long sSystemUiState;
     private static final CopyOnWriteArrayList<Listener> sListeners = new CopyOnWriteArrayList<>();
 
     private Shell() {}
@@ -44,6 +49,10 @@ final class Shell {
 
     private static IBinder binder(Bundle params, String descriptor) {
         return params != null ? params.getBinder(descriptor) : null;
+    }
+
+    static void systemUiState(long stateFlags) {
+        sSystemUiState = stateFlags;
     }
 
     static void addListener(Listener listener) {
@@ -69,7 +78,11 @@ final class Shell {
         ISystemUiProxy systemUi = sSystemUi;
         if (systemUi == null) return;
         try {
-            if ("notifications".equals(panel)) systemUi.toggleNotificationPanel();
+            // An open shade closes: SystemUI's notifications toggle closes it
+            // whatever it shows, its quick settings toggle only when it
+            // thinks quick settings are open.
+            if ((sSystemUiState & STATE_SHADE_EXPANDED) != 0) systemUi.toggleNotificationPanel();
+            else if ("notifications".equals(panel)) systemUi.toggleNotificationPanel();
             else if ("settings".equals(panel)) systemUi.toggleQuickSettingsPanel();
         } catch (RemoteException | RuntimeException e) {
             failed("panel " + panel, e);

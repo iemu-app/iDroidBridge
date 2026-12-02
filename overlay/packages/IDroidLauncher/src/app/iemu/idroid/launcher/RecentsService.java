@@ -64,6 +64,7 @@ public final class RecentsService extends Service {
         @Override
         public void onSystemUiStateChanged(long stateFlags, int displayId) {
             if (displayId != Display.DEFAULT_DISPLAY) return;
+            Shell.systemUiState(stateFlags);
             mMain.post(() -> {
                 if (mNavBar != null) mNavBar.systemUiState(stateFlags);
             });
