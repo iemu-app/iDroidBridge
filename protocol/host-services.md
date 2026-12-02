@@ -403,7 +403,7 @@ Android 的主畫面是 iDroid 的 `app.iemu.idroid.launcher`（`IDroidLauncher`
 | `launcher.home` | guest → host | `visible`、`region`、`nav`（`buttons`、`gestures`；兩鍵模式算 `buttons`）、`gestureInset` | 主畫面 activity resumed 且顯示區域時 `visible` 為 true；`gestureInset` 是底部 mandatory system gesture inset 的像素（手勢模式是手勢區，按鍵模式是導覽列高度）。有變才送，`hello` 後重送；主畫面的程序死掉時 `IDroidHost` 代送 `visible: false` |
 | `launcher.files` | guest → host | `changed`（`apps`、`icons`、`layout`）、`generation` | 檔案改寫了，host 重新讀取 |
 | `launcher.tasks` | guest → host | `tasks`：`id`、可省略的 `component`、`label`、`user`、`split`、`running`、`visible`、`freeform`；`foreground` | 最近使用的工作（最新的在前，最多 32 個，不含主畫面），由 task stack listener 在有變時送，`hello` 後重送。`foreground` 是在最前面的工作，HOME 或清單外的工作在前面時是 `null`。WM Shell 的分割畫面一起顯示的兩個工作互為對方的 `split`（各取 split screen listener 最後放進主、副兩個 stage 的那個工作；兩個都在清單裡才有）。PC 模式下每個工作都有 `running`（有 activity，開著）、`visible` 與 `freeform`（桌面視窗）；`running` 而 `freeform` 卻不 `visible` 是最小化的視窗 |
-| `launcher.overview` | guest → host | `action`（`toggle`、`show`、`hide`、`back`） | 三鍵模式的最近使用鍵、Alt+Tab；手勢模式的卡片完全由 host 處理。卡片開著時，Android 的 HOME（不帶卡片標記的 HOME intent）送 `hide`，返回送 `back`（關掉卡片，回到開卡片前在最前面的工作）；卡片開著時再按最近使用鍵（`toggle`）切到那個工作 |
+| `launcher.overview` | guest → host | `action`（`toggle`、`show`、`hide`、`back`） | 三鍵模式的最近使用鍵、Alt+Tab；手勢模式的卡片完全由 host 處理。卡片或面板開著時，Android 的 HOME（不帶卡片標記的 HOME intent）送 `hide`（全部關上），返回送 `back`（關掉卡片，回到開卡片前在最前面的工作；或關掉最上層的面板）；卡片開著時再按最近使用鍵（`toggle`）切到那個工作 |
 | `launcher.bar` | guest → host | `sw`、`kind`（`none`、`buttons`、`gestures`、`taskbar`）、`shown`、`height`、`dark`、`ime` | `sw` 是 guest 的最小寬度（dp，顯示器實際大小除以密度），host 依它決定 `launcher.mode`。`kind` 是 host 要畫的導覽列：手機是 `none`，大螢幕依導覽模式；`shown` 是現在要畫（視窗在、host 說了模式、App 沒有以沉浸模式藏起導覽列）；`height` 是導覽列在底部佔的像素高度（手勢模式是橫條那一段）；`dark` 是在淺色 App 上用深色的鍵（SystemUI 的 `onNavButtonsDarkIntensityChanged`）；`ime` 是鍵盤開著（返回鍵收起鍵盤）。有變才送，`hello` 後重送 |
 | `launcher.open` | host → guest | `component`、`user` | 開啟這個 launcher activity（只限主畫面 profile 裡的 launcher activity）；使用者解鎖前收到的等解鎖後開 |
 | `launcher.info` | host → guest | `component`、`user` | 開啟 Android 設定裡這個 app 的資訊 |
@@ -413,7 +413,7 @@ Android 的主畫面是 iDroid 的 `app.iemu.idroid.launcher`（`IDroidLauncher`
 | `launcher.mode` | host → guest | `mode`（`phone`、`tablet`、`pc`） | host 依 `launcher.bar` 的 `sw` 決定：小於 600 是 `phone`，其他是 `tablet`，使用者在 host 選了 PC 模式而 guest 有 `launcher.desktop` 時是 `pc`；設定改變時立刻重送。大螢幕收到 `tablet` 或 `pc` 後導覽列由 host 畫 |
 | `launcher.back` | host → guest | | Android 的返回（`ISystemUiProxy.onBackEvent`，SystemUI 送出返回鍵，或前景視窗的預測返回） |
 | `launcher.panel` | host → guest | `panel`（`notifications`、`settings`） | 打開或關上 SystemUI 的通知或快速設定（`ISystemUiProxy.toggleNotificationPanel`、`toggleQuickSettingsPanel`），從畫面上方展開 |
-| `launcher.cards` | host → guest | `shown` | 卡片打開或關上。打開時主畫面以帶 `app.iemu.idroid.launcher.extra.CARDS` 的 HOME intent 回到最前面（像 Launcher3 的總覽），host 在送出前先擷取前景工作的畫面；之後 HOME 與返回作用在卡片上 |
+| `launcher.cards` | host → guest | `shown` | 卡片，或主畫面上的面板（應用程式抽屜、資料夾、小工具選單）打開或關上。打開時主畫面以帶 `app.iemu.idroid.launcher.extra.CARDS` 的 HOME intent 回到最前面（像 Launcher3 的總覽），host 在送出前先擷取前景工作的畫面；之後 HOME 與返回作用在卡片或面板上 |
 | `launcher.layout` | host → guest | body 是新的 `layout.json` | 主畫面驗證（最多 256 KiB；版本 1，或有 `launcher.layout2` 時的版本 2，格式如上）後照原樣寫入，再送 `launcher.files`；不合格就丟棄 |
 | `launcher.appearance` | host → guest | `darkIcons` | 原生主畫面上狀態列（與導覽列）的圖示用深色 |
 | `launcher.search` | host → guest | `query`（最多 1024 個 UTF-16 單位） | 用 Android 的 `ACTION_WEB_SEARCH`（`SearchManager.QUERY`）做網頁搜尋；沒有 app 接就只記 log。使用者解鎖前收到的等解鎖後做 |
