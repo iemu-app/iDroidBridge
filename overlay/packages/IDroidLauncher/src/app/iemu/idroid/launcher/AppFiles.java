@@ -42,7 +42,7 @@ import java.util.Set;
  * (/data/data/app.iemu.idroid.launcher/files/launcher, which the host reads
  * through the instance's data folder): apps.json, the launcher activities;
  * icons/<sha-256 of the component>.png, each one's icon; layout.json, Home as
- * the host last asked for it. The host never writes there while the guest
+ * the host last asked for it (pages of apps, folders and widgets). The host never writes there while the guest
  * runs. Each file is written under a temporary name, synced and renamed, and
  * every name is lowercase ASCII, which darwinfs keeps as it is on any host
  * volume. Runs on one thread, after the user is unlocked.
@@ -58,6 +58,10 @@ final class AppFiles {
     private static final int MAX_READ = 1 << 20;
     static final int MAX_LAYOUT = 256 * 1024;
     private static final int MAX_LAYOUT_ENTRIES = 4000;
+    /** The newest layout.json the host writes; version 1 is still taken. */
+    private static final int LAYOUT_VERSION = 2;
+    private static final int MAX_LAYOUT_NAME = 256;
+    private static final int MAX_SPAN = 12;
 
     private static final class App {
         final ComponentName component;
@@ -150,8 +154,9 @@ final class AppFiles {
 
     /**
      * The host's new Home (`launcher.layout`): written as it came, once it is
-     * a layout of version 1, at most 256 KiB, whose "items" and "hidden" list
-     * apps by component and user. False when the host's file is refused.
+     * a layout of at most 256 KiB, of version 1 ("items" and "hidden" list
+     * apps by component and user) or 2 ("pages" of apps, folders and widgets,
+     * see checkPages, and "hidden"). False when the host's file is refused.
      */
     boolean writeLayout(byte[] body) {
         if (!open()) return false;
@@ -159,10 +164,15 @@ final class AppFiles {
             if (body == null || body.length > MAX_LAYOUT) throw new JSONException("no layout, or a layout over 256 KiB");
             JSONObject layout = new JSONObject(new String(body, StandardCharsets.UTF_8));
             Object version = layout.opt("version");
-            if (!(version instanceof Number) || ((Number) version).doubleValue() != VERSION) {
+            if (!(version instanceof Number)) throw new JSONException("layout version " + version);
+            double number = ((Number) version).doubleValue();
+            if (number == 1) {
+                checkEntries(layout, "items");
+            } else if (number == LAYOUT_VERSION) {
+                checkPages(layout);
+            } else {
                 throw new JSONException("layout version " + version);
             }
-            checkEntries(layout, "items");
             checkEntries(layout, "hidden");
             write(new File(mFolder, "layout.json"), layout.toString().getBytes(StandardCharsets.UTF_8));
             mGeneration = nextGeneration();
@@ -176,6 +186,11 @@ final class AppFiles {
     private static void checkEntries(JSONObject layout, String name) throws JSONException {
         Object value = layout.opt(name);
         if (value == null) return;
+        checkApps(value, name);
+    }
+
+    /** A list of at most MAX_LAYOUT_ENTRIES apps; how many. */
+    private static int checkApps(Object value, String name) throws JSONException {
         if (!(value instanceof JSONArray) || ((JSONArray) value).length() > MAX_LAYOUT_ENTRIES) {
             throw new JSONException(name + " is not a list of at most " + MAX_LAYOUT_ENTRIES);
         }
@@ -183,16 +198,88 @@ final class AppFiles {
         for (int i = 0; i < entries.length(); i++) {
             Object entry = entries.get(i);
             if (!(entry instanceof JSONObject)) throw new JSONException(name + "[" + i + "] is not an object");
-            Object component = ((JSONObject) entry).opt("component");
-            Object user = ((JSONObject) entry).opt("user");
-            if (!(component instanceof String) || ComponentName.unflattenFromString((String) component) == null) {
-                throw new JSONException(name + "[" + i + "] names no component");
+            checkApp((JSONObject) entry, "component", name + "[" + i + "]");
+        }
+        return entries.length();
+    }
+
+    /** An app, or a widget's provider: a component (under `key`) and a user. */
+    private static void checkApp(JSONObject entry, String key, String name) throws JSONException {
+        Object component = entry.opt(key);
+        if (!(component instanceof String) || ComponentName.unflattenFromString((String) component) == null) {
+            throw new JSONException(name + " names no component");
+        }
+        if (integer(entry.opt("user"), 0, Integer.MAX_VALUE) < 0) throw new JSONException(name + " names no user");
+    }
+
+    /** A whole number from `min` to `max`, or -1. */
+    private static long integer(Object value, long min, long max) {
+        if (!(value instanceof Number)) return -1;
+        double number = ((Number) value).doubleValue();
+        return number >= min && number <= max && number == Math.rint(number) ? (long) number : -1;
+    }
+
+    /**
+     * A version 2 layout's "pages": a list of pages, each a list of items,
+     * whose "type" is "app" (a component and a user), "folder" (an "id", a
+     * "name" of at most 256 UTF-16 units, its "apps") or "widget" (an "id", a
+     * "kind" of 1 to 64 of a-z 0-9 . _ -, a "span" of two whole numbers from 1
+     * to 12, and for an Android widget a "provider" component and its user).
+     * Ids are 1 to 64 of A-Z a-z 0-9 _ -, each used once; Home holds at most
+     * MAX_LAYOUT_ENTRIES items, a folder's apps counted.
+     */
+    private static void checkPages(JSONObject layout) throws JSONException {
+        Object value = layout.opt("pages");
+        if (value == null) return;
+        if (!(value instanceof JSONArray) || ((JSONArray) value).length() > MAX_LAYOUT_ENTRIES) {
+            throw new JSONException("pages is not a list of at most " + MAX_LAYOUT_ENTRIES);
+        }
+        JSONArray pages = (JSONArray) value;
+        Set<String> ids = new HashSet<>();
+        int entries = 0;
+        for (int p = 0; p < pages.length(); p++) {
+            if (!(pages.get(p) instanceof JSONArray)) throw new JSONException("pages[" + p + "] is not a list");
+            JSONArray items = pages.getJSONArray(p);
+            for (int i = 0; i < items.length(); i++) {
+                String name = "pages[" + p + "][" + i + "]";
+                if (!(items.get(i) instanceof JSONObject)) throw new JSONException(name + " is not an object");
+                JSONObject item = items.getJSONObject(i);
+                Object type = item.opt("type");
+                entries++;
+                if ("app".equals(type)) {
+                    checkApp(item, "component", name);
+                } else if ("folder".equals(type)) {
+                    checkId(item, name, ids);
+                    Object folder = item.opt("name");
+                    if (folder != null && (!(folder instanceof String) || ((String) folder).length() > MAX_LAYOUT_NAME)) {
+                        throw new JSONException(name + " has no name of at most " + MAX_LAYOUT_NAME);
+                    }
+                    entries += checkApps(item.opt("apps"), name + ".apps");
+                } else if ("widget".equals(type)) {
+                    checkId(item, name, ids);
+                    Object kind = item.opt("kind");
+                    if (!(kind instanceof String) || !((String) kind).matches("[a-z0-9._-]{1,64}")) {
+                        throw new JSONException(name + " has no kind");
+                    }
+                    Object span = item.opt("span");
+                    if (!(span instanceof JSONArray) || ((JSONArray) span).length() != 2
+                            || integer(((JSONArray) span).get(0), 1, MAX_SPAN) < 0
+                            || integer(((JSONArray) span).get(1), 1, MAX_SPAN) < 0) {
+                        throw new JSONException(name + " has no span");
+                    }
+                    if (item.has("provider")) checkApp(item, "provider", name);
+                } else {
+                    throw new JSONException(name + " is of no type");
+                }
+                if (entries > MAX_LAYOUT_ENTRIES) throw new JSONException("more than " + MAX_LAYOUT_ENTRIES + " entries");
             }
-            if (!(user instanceof Number) || ((Number) user).doubleValue() < 0
-                    || ((Number) user).doubleValue() > Integer.MAX_VALUE
-                    || ((Number) user).doubleValue() != Math.rint(((Number) user).doubleValue())) {
-                throw new JSONException(name + "[" + i + "] names no user");
-            }
+        }
+    }
+
+    private static void checkId(JSONObject item, String name, Set<String> ids) throws JSONException {
+        Object id = item.opt("id");
+        if (!(id instanceof String) || !((String) id).matches("[A-Za-z0-9_-]{1,64}") || !ids.add((String) id)) {
+            throw new JSONException(name + " has no id of its own");
         }
     }
 

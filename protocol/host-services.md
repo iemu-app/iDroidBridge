@@ -382,14 +382,17 @@ host 重新連上時，guest 為每個還在的 WebView 再送一次 `webview.cr
 
 ### 原生啟動器（`launcher`，版本 1）
 
-Android 的主畫面是 iDroid 的 `app.iemu.idroid.launcher`（`IDroidLauncher`）時，主畫面與多工卡片由裝置原生繪製。App 不能用 vsock：主畫面綁定 `app.iemu.idroid.host` 的 `LauncherRelay`（signature 權限 `app.iemu.idroid.host.permission.LAUNCHER`），以 `Messenger` 往來，relay 把 `launcher.*` 原樣轉到這條通道。guest 的 `caps` 有 `launcher`、`launcher.info`（host 可以送 `launcher.info`）與 `launcher.cards`（host 可以送 `launcher.cards`，guest 會送 `launcher.overview` 的 `back`）。
+Android 的主畫面是 iDroid 的 `app.iemu.idroid.launcher`（`IDroidLauncher`）時，主畫面與多工卡片由裝置原生繪製。App 不能用 vsock：主畫面綁定 `app.iemu.idroid.host` 的 `LauncherRelay`（signature 權限 `app.iemu.idroid.host.permission.LAUNCHER`），以 `Messenger` 往來，relay 把 `launcher.*` 原樣轉到這條通道。guest 的 `caps` 有 `launcher`、`launcher.info`（host 可以送 `launcher.info`）、`launcher.cards`（host 可以送 `launcher.cards`，guest 會送 `launcher.overview` 的 `back`）、`launcher.layout2`（主畫面收版本 2 的 `layout.json`）與 `launcher.search`（host 可以送 `launcher.search`）。host 只在 guest 的 `hello` 列出某個 capability 時才用它：沒有 `launcher.layout2` 時 host 只送版本 1，不做資料夾、小工具與多頁。
 
 - 主畫面 activity 的視窗透明、延伸到系統列與瀏海之下，整個由一個 display-layer 區域（固定 id 0xC000，在 WebView 的 0x10000 之下）填滿，host 在這裡畫原生主畫面；狀態列、通知欄、浮動視窗、對話框、鍵盤畫在它上面。host 開機完成後才連上，在那之前主畫面已經是這個區域；host 的 `hello` 沒有 `launcher`，或 20 秒內沒有 host 連上時，主畫面改顯示 Android 自己的 app 格子，最近使用鍵開 Android 自己的清單，guest 不送任何 `launcher.*`。
 - 只有 Android 以它為 HOME 啟動時它才運作；HOME 換成別的 app（ROLE_HOME）時它送 `launcher.role` `false` 後全部停止，只留 SystemUI 為最近使用鍵綁的 `QUICKSTEP_SERVICE`。
 - 主畫面的檔案在它自己的 credential-encrypted 資料夾 `/data/data/app.iemu.idroid.launcher/files/launcher/`，host 經 instance 的 data 資料夾讀取（darwinfs）；guest 執行時 host 不寫入 /data，所有修改都是訊息，由主畫面驗證後寫入。檔名只用小寫 ASCII，每個檔案先寫暫存名（加 `.tmp`）、sync，再改名，然後送 `launcher.files`。使用者解鎖後才寫。
   - `apps.json`：`{"version": 1, "generation": …, "apps": [{"component": "pkg/cls", "label": …, "user": 0, "badge": 0, "icon": "…"}]}`，每個 profile 的 launcher activity，依名稱排序。`component` 是 `ComponentName.flattenToString()`；`badge` 是 `IDroidHost` 的通知監聽器照 Launcher3 的算法數的通知數；`icon` 是圖示檔的標記，圖示重畫才會變。
   - `icons/<component 的 UTF-8 SHA-256，小寫十六進位>.png`：LauncherApps 的圖示（adaptive icon 套系統遮罩），192×192，不加工作資料夾的標記。
-  - `layout.json`：host 最後送來的 `launcher.layout`，`{"version": 1, "items": [{"component", "user"}], "hidden": [...]}`。沒有這個檔案就是兩個空清單。
+  - `layout.json`：host 最後送來的 `launcher.layout`。沒有這個檔案就是空的主畫面。
+    - 版本 1：`{"version": 1, "items": [{"component", "user"}], "hidden": [...]}`，一頁 app。
+    - 版本 2：`{"version": 2, "pages": [[項目…], …], "hidden": [{"component", "user"}]}`。每頁的項目依序由左上一列一列排；項目是 `{"type": "app", "component", "user"}`、`{"type": "folder", "id", "name", "apps": [{"component", "user"}]}` 或 `{"type": "widget", "id", "kind", "span": [欄, 列]}`。`kind` 是 `clock`、`search`、`weather`（由 host 原生繪製）或 `android`（Android 的 AppWidget，加上 `provider` 與 `user`；沒有任何東西 host 它，host 只畫佔位）；不認得的 `kind` 保留不動。`id` 是 1–64 個 `A-Z a-z 0-9 _ -`，資料夾與小工具共用、不重複；`name` 最多 256 個 UTF-16 單位，空字串表示沒有名稱；`span` 每邊 1–12；主畫面最多 4000 個項目（資料夾裡的 app 也算），`hidden` 最多 4000 個。
+    - 頁面沒放也沒 `hidden` 的 app 接在最後一頁的最後（新安裝的 app）；`hidden` 的 app 不在主畫面上，只在 host 的 app 抽屜裡。
   - `generation` 每次改寫都變大（毫秒時間，至少加一），開機之間也是。
 
 | `t` | 方向 | 欄位 | 意義 |
@@ -404,7 +407,8 @@ Android 的主畫面是 iDroid 的 `app.iemu.idroid.launcher`（`IDroidLauncher`
 | `launcher.task` | host → guest | `id`、`action`（`front`、`remove`） | 把工作帶到最前面，或移除它；只限上一次 `launcher.tasks` 列出的工作 |
 | `launcher.home.go` | host → guest | | 回到 Android 的 HOME |
 | `launcher.cards` | host → guest | `shown` | 卡片打開或關上。打開時主畫面以帶 `app.iemu.idroid.launcher.extra.CARDS` 的 HOME intent 回到最前面（像 Launcher3 的總覽），host 在送出前先擷取前景工作的畫面；之後 HOME 與返回作用在卡片上 |
-| `launcher.layout` | host → guest | body 是新的 `layout.json` | 主畫面驗證（最多 256 KiB、版本 1、`items`／`hidden` 是最多 4000 個 `component`＋`user` 的清單）後照原樣寫入，再送 `launcher.files`；不合格就丟棄 |
+| `launcher.layout` | host → guest | body 是新的 `layout.json` | 主畫面驗證（最多 256 KiB；版本 1，或有 `launcher.layout2` 時的版本 2，格式如上）後照原樣寫入，再送 `launcher.files`；不合格就丟棄 |
 | `launcher.appearance` | host → guest | `darkIcons` | 原生主畫面上狀態列（與導覽列）的圖示用深色 |
+| `launcher.search` | host → guest | `query`（最多 1024 個 UTF-16 單位） | 用 Android 的 `ACTION_WEB_SEARCH`（`SearchManager.QUERY`）做網頁搜尋；沒有 app 接就只記 log。使用者解鎖前收到的等解鎖後做 |
 
 手勢導覽時，從底部 `gestureInset` 開始的觸控由 host 先辨識（上滑回主畫面、上滑停住開卡片、橫滑切換工作），Android 只收到結果（`launcher.home.go`、`launcher.task`）；返回手勢與三鍵導覽列仍是 SystemUI 的。

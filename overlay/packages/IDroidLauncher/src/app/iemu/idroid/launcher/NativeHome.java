@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package app.iemu.idroid.launcher;
 
+import android.app.SearchManager;
 import android.app.role.OnRoleHoldersChangedListener;
 import android.app.role.RoleManager;
+import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
@@ -51,6 +53,8 @@ final class NativeHome implements HostRelay.Listener {
     /** Settings.Secure.NAVIGATION_MODE, which SystemUI keeps: 0 three buttons, 1 two, 2 gestures. */
     private static final String NAVIGATION_MODE = "navigation_mode";
     private static final int NAVIGATION_GESTURES = 2;
+    /** The longest web search query the host sends (`launcher.search`), in UTF-16 units. */
+    private static final int MAX_QUERY = 1024;
     /** Applications change in bursts (an update removes and adds). */
     private static final long PACKAGES_SETTLE_MS = 300;
 
@@ -91,7 +95,7 @@ final class NativeHome implements HostRelay.Listener {
     private int mGestureInset;
     private String mLastHome;
     private boolean mWaitingForUnlock;
-    /** A launcher.open the host sent before the user was unlocked. */
+    /** A launcher.open or launcher.search the host sent before the user was unlocked. */
     private JSONObject mPendingOpen;
     /**
      * The host shows its cards (launcher.cards): the home screen is in front
@@ -423,6 +427,13 @@ final class NativeHome implements HostRelay.Listener {
                 }
                 app(type, header.optString("component", ""), header.optInt("user", -1));
                 break;
+            case "launcher.search":
+                if (!mContext.getSystemService(UserManager.class).isUserUnlocked()) {
+                    mPendingOpen = header;
+                    return;
+                }
+                search(header.optString("query", ""));
+                break;
             case "launcher.task":
                 mTasks.command(header.optInt("id", -1), header.optString("action", ""));
                 break;
@@ -476,6 +487,24 @@ final class NativeHome implements HostRelay.Listener {
             }
         } catch (RuntimeException e) {
             Log.w(TAG, type + " " + flattened + ": " + e);
+        }
+    }
+
+    /** A web search, which the application that takes ACTION_WEB_SEARCH performs. */
+    private void search(String query) {
+        String text = query.trim();
+        if (text.isEmpty() || text.length() > MAX_QUERY) {
+            Log.w(TAG, "launcher.search: no query of at most " + MAX_QUERY + " characters");
+            return;
+        }
+        Intent search = new Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, text)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            mContext.startActivity(search);
+        } catch (ActivityNotFoundException e) {
+            Log.w(TAG, "launcher.search: no application performs a web search");
+        } catch (RuntimeException e) {
+            Log.w(TAG, "launcher.search: " + e);
         }
     }
 
