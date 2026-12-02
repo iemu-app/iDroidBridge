@@ -13,11 +13,14 @@ import java.util.List;
 
 /**
  * The recent tasks the person can return to, most recent first, but the home
- * screen's own: Android's list (RecentsActivity) and the native launcher's
- * cards (TaskWatcher) show the same ones.
+ * screen's own and the wallpaper WM Shell puts behind desktop windows:
+ * Android's list (RecentsActivity) and the native launcher's cards
+ * (TaskWatcher) show the same ones.
  */
 final class RecentTasks {
     static final int MAX_TASKS = 32;
+    /** WM Shell's DesktopWallpaperActivity, which SystemUI runs behind desktop windows. */
+    private static final String DESKTOP_WALLPAPER = "com.android.wm.shell.desktopmode.DesktopWallpaperActivity";
 
     static final class Entry {
         final int id;
@@ -53,6 +56,7 @@ final class RecentTasks {
             ComponentName component = info.baseIntent != null && info.baseIntent.getComponent() != null
                     ? info.baseIntent.getComponent() : info.baseActivity;
             if (component != null && context.getPackageName().equals(component.getPackageName())) continue;
+            if (component != null && DESKTOP_WALLPAPER.equals(component.getClassName())) continue;
             CharSequence label = info.taskDescription != null ? info.taskDescription.getLabel() : null;
             entries.add(new Entry(info.taskId, component, info.userId, label, info.isRunning, info.isVisible,
                     info.getWindowingMode() == WindowConfiguration.WINDOWING_MODE_FREEFORM));
