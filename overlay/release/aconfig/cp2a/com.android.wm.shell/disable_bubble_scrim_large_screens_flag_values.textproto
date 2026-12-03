@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# No dimming behind an expanded bubble on a large screen that can host desktop
+# windows: Slide Over floats over the application under it.
+flag_value {
+  package: "com.android.wm.shell"
+  name: "disable_bubble_scrim_large_screens"
+  state: ENABLED
+  permission: READ_ONLY
+}
