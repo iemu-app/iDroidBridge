@@ -21,4 +21,8 @@
          answers the gestures, so Settings offers gesture navigation beside three buttons. -->
     <string name="config_recentsComponentName" translatable="false">app.iemu.idroid.launcher/.RecentsActivity</string>
     <bool name="config_swipe_up_gesture_setting_available">true</bool>
+    <!-- Slide Over in tablet mode: on a large screen an expanded bubble of WM Shell's bubble
+         bar is a narrow panel nearly as tall as the screen, and the apps under it stay usable
+         (a frameworks/base topic of Kernarium's patch series adds the value). -->
+    <bool name="config_bubbleBarSlideOver">true</bool>
 </resources>
