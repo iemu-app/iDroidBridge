@@ -52,6 +52,8 @@ import java.util.Set;
 final class TaskWatcher implements Shell.Listener {
     /** Changes come in bursts (an application starting moves several activities). */
     private static final long SETTLE_MS = 50;
+    /** The running tasks read for the one in front: an app in Slide Over may come first. */
+    private static final int FRONT_CANDIDATES = 4;
     // WM Shell's split screen (SplitScreen.STAGE_TYPE_*, SplitScreenConstants).
     private static final int STAGE_MAIN = 0;
     private static final int STAGE_SIDE = 1;
@@ -126,6 +128,12 @@ final class TaskWatcher implements Shell.Listener {
 
         @Override
         public void onTaskDescriptionChanged(ActivityManager.RunningTaskInfo taskInfo) {
+            changed();
+        }
+
+        @Override
+        public void onTaskFocusChanged(int taskId, boolean focused) {
+            // A touch moves the focus between Slide Over and the app under it, in place.
             changed();
         }
     };
@@ -332,18 +340,27 @@ final class TaskWatcher implements Shell.Listener {
     private void refresh() {
         if (!mRegistered) return;
         List<RecentTasks.Entry> entries;
-        Integer front = null;
+        List<ActivityManager.RunningTaskInfo> running;
         try {
             entries = RecentTasks.load(mContext);
-            List<ActivityManager.RunningTaskInfo> running =
-                    mContext.getSystemService(ActivityManager.class).getRunningTasks(1);
-            if (!running.isEmpty()) front = running.get(0).taskId;
+            running = mContext.getSystemService(ActivityManager.class).getRunningTasks(FRONT_CANDIDATES);
         } catch (RuntimeException e) {
             Log.w(NativeHome.TAG, "tasks: " + e);
             return;
         }
         Map<Integer, RecentTasks.Entry> byId = new HashMap<>();
         for (RecentTasks.Entry entry : entries) byId.put(entry.id, entry);
+        // The focused task comes first. An app in Slide Over (one of WM Shell's bubbles: a
+        // multi-window task the list leaves out) floats over the task in front.
+        Integer front = null;
+        for (ActivityManager.RunningTaskInfo info : running) {
+            if (info.getWindowingMode() == WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW
+                    && !byId.containsKey(info.taskId)) {
+                continue;
+            }
+            front = info.taskId;
+            break;
+        }
         Set<Integer> listed = byId.keySet();
         int[] pair = splitPair(listed);
         JSONArray tasks = new JSONArray();
