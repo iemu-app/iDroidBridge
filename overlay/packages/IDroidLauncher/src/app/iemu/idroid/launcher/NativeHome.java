@@ -42,7 +42,8 @@ import java.util.function.Supplier;
  * the host draws the navigation bar (NavBar) in the mode it says
  * (`launcher.mode`), and hears what to draw (`launcher.bar`); in PC mode the
  * applications are WM Shell's desktop windows (TaskWatcher) and the bar is the
- * host's taskbar.
+ * host's taskbar. In tablet mode, where the host asks (`launcher.slideover`),
+ * it is WM Shell's bubble bar, whose panel is Slide Over (SlideOver).
  *
  * HomeActivity starts it, as Android starts the home screen; once HOME is
  * another application's, it tells the host (`launcher.role`) and stops
@@ -85,6 +86,7 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
     private final Handler mFiles;
     private final AppFiles mAppFiles;
     private final TaskWatcher mTasks;
+    private final SlideOver mSlideOver;
     private final LauncherApps mLauncherApps;
     private final RoleManager mRoles;
 
@@ -110,6 +112,8 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
     /** The host's mode (`launcher.mode`): "phone", "tablet", "pc"; null while no host said. */
     private String mMode;
     private String mLastBar;
+    /** The host asks for Slide Over (`launcher.slideover`), which tablet mode has. */
+    private boolean mHostSlideOver;
 
     private final Runnable mReload = this::reload;
 
@@ -202,8 +206,10 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
         mFiles = new Handler(files.getLooper());
         HandlerThread tasks = new HandlerThread("launcher-tasks");
         tasks.start();
+        Handler tasksHandler = new Handler(tasks.getLooper());
         mAppFiles = new AppFiles(context);
-        mTasks = new TaskWatcher(context, new Handler(tasks.getLooper()), header -> mRelay.send(header, null));
+        mTasks = new TaskWatcher(context, tasksHandler, header -> mRelay.send(header, null));
+        mSlideOver = new SlideOver(context, tasksHandler, header -> mRelay.send(header, null));
         mLauncherApps = context.getSystemService(LauncherApps.class);
         mRoles = context.getSystemService(RoleManager.class);
     }
@@ -227,6 +233,7 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
                 Settings.Secure.getUriFor(NAVIGATION_MODE), false, mNavigationMode);
         mNavigation = navigation();
         mTasks.start();
+        mSlideOver.start();
         NavBar.setListener(this);
         UserManager users = mContext.getSystemService(UserManager.class);
         if (users.isUserUnlocked()) {
@@ -262,7 +269,9 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
         mLastHome = null;
         setCards(false);
         NavBar.setListener(null);
+        mHostSlideOver = false;
         setMode(null);
+        mSlideOver.stop();
     }
 
     private boolean homeIsLauncher() {
@@ -418,11 +427,24 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
         if (mode != null) mTasks.setDesktop(mode.equals("pc"));
         NavBar bar = NavBar.current();
         if (bar != null) bar.setHostMode(hostMode());
+        updateSlideOver();
     }
 
     @Override
     public void barChanged() {
         sendBar();
+        mSlideOver.navigationChanged(navigationHeight());
+    }
+
+    /** The home screen is WM Shell's bubble bar while it runs and the host asks for Slide Over in tablet mode. */
+    private void updateSlideOver() {
+        mSlideOver.setWanted(mRunning && mHostSlideOver && "tablet".equals(mMode), navigationHeight());
+    }
+
+    /** The height of the navigation bar the host draws, in pixels; 0 while it does not show. */
+    private static int navigationHeight() {
+        NavBar bar = NavBar.current();
+        return bar != null && bar.shown() ? bar.height() : 0;
     }
 
     private void sendBar() {
@@ -456,7 +478,9 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
         // A host that went away leaves the window as it is; the next one decides.
         if (connected) mNativeLauncher = nativeLauncher;
         if (!connected) setCards(false);
-        // The navigation bar is the window's own until the new host says its mode.
+        // The navigation bar is the window's own until the new host says its
+        // mode; Slide Over waits for the new host to ask.
+        mHostSlideOver = false;
         setMode(null);
         if (mHome != null) mHome.hostChanged(mNativeLauncher);
         if (connected && nativeLauncher) {
@@ -504,6 +528,13 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
             case "launcher.panel":
                 Shell.panel(mContext, header.optString("panel", ""));
                 break;
+            case "launcher.slideover":
+                mHostSlideOver = header.optBoolean("enabled", false);
+                updateSlideOver();
+                break;
+            case "launcher.bubble":
+                bubble(header);
+                break;
             case "launcher.home.go":
                 goHome(false);
                 break;
@@ -534,20 +565,8 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
     /** Opens an application, or its details, for a launcher activity of one of the user's profiles. */
     private void app(String type, String flattened, int user) {
         ComponentName component = ComponentName.unflattenFromString(flattened);
-        UserHandle profile = null;
-        for (UserHandle candidate : mContext.getSystemService(UserManager.class).getUserProfiles()) {
-            if (candidate.getIdentifier() == user) profile = candidate;
-        }
-        if (component == null || profile == null) {
-            Log.w(TAG, type + ": no application " + flattened + " of user " + user);
-            return;
-        }
-        Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(component);
-        LauncherActivityInfo info = mLauncherApps.resolveActivity(intent, profile);
-        if (info == null) {
-            Log.w(TAG, type + ": " + flattened + " is no launcher activity of user " + user);
-            return;
-        }
+        UserHandle profile = launcherProfile(type, component, flattened, user);
+        if (profile == null) return;
         try {
             if (type.equals("launcher.open")) {
                 if (!mTasks.openInDesktop(component, profile)) {
@@ -559,6 +578,49 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
         } catch (RuntimeException e) {
             Log.w(TAG, type + " " + flattened + ": " + e);
         }
+    }
+
+    /**
+     * The profile of `user`, when `component` is a launcher activity of that
+     * profile of the user's; null otherwise, which is logged.
+     */
+    private UserHandle launcherProfile(String type, ComponentName component, String flattened, int user) {
+        UserHandle profile = null;
+        for (UserHandle candidate : mContext.getSystemService(UserManager.class).getUserProfiles()) {
+            if (candidate.getIdentifier() == user) profile = candidate;
+        }
+        if (component == null || profile == null) {
+            Log.w(TAG, type + ": no application " + flattened + " of user " + user);
+            return null;
+        }
+        Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(component);
+        LauncherActivityInfo info = mLauncherApps.resolveActivity(intent, profile);
+        if (info == null) {
+            Log.w(TAG, type + ": " + flattened + " is no launcher activity of user " + user);
+            return null;
+        }
+        return profile;
+    }
+
+    /**
+     * The host's `launcher.bubble`: a launcher activity opens in Slide Over
+     * (open, once the user is unlocked), or a request acts on its bubbles.
+     */
+    private void bubble(JSONObject header) {
+        String action = header.optString("action", "");
+        String side = header.optString("side", null);
+        if (!action.equals("open")) {
+            mSlideOver.command(action, header.optString("key", null), side);
+            return;
+        }
+        if (!mContext.getSystemService(UserManager.class).isUserUnlocked()) {
+            Log.w(TAG, "launcher.bubble open: the user is locked");
+            return;
+        }
+        String flattened = header.optString("component", "");
+        ComponentName component = ComponentName.unflattenFromString(flattened);
+        UserHandle profile = launcherProfile("launcher.bubble open", component, flattened, header.optInt("user", -1));
+        if (profile != null) mSlideOver.open(component, profile, side);
     }
 
     /** A web search, which the application that takes ACTION_WEB_SEARCH performs. */

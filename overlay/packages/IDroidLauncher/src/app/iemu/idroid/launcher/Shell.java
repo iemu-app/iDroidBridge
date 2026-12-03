@@ -10,6 +10,7 @@ import android.util.Log;
 import android.view.Display;
 
 import com.android.systemui.shared.recents.ISystemUiProxy;
+import com.android.wm.shell.bubbles.IBubbles;
 import com.android.wm.shell.desktopmode.api.IDesktopMode;
 import com.android.wm.shell.splitscreen.ISplitScreen;
 
@@ -18,7 +19,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 /**
  * The interfaces SystemUI hands the recents component in
  * ILauncherProxy.onInitialize (RecentsService), each under its descriptor:
- * WM Shell's (split screen, desktop windows) and SystemUI's own
+ * WM Shell's (split screen, desktop windows, bubbles) and SystemUI's own
  * (ISystemUiProxy). SystemUI hands new ones whenever it binds again (its
  * restart, the user's), and the old ones stop answering; the listeners hear
  * each new set on the thread that handed it.
@@ -36,6 +37,7 @@ final class Shell {
     private static volatile ISystemUiProxy sSystemUi;
     private static volatile ISplitScreen sSplitScreen;
     private static volatile IDesktopMode sDesktopMode;
+    private static volatile IBubbles sBubbles;
     /** SystemUI's state on the default display, as ILauncherProxy.onSystemUiStateChanged gives it. */
     private static volatile long sSystemUiState;
     private static final CopyOnWriteArrayList<Listener> sListeners = new CopyOnWriteArrayList<>();
@@ -46,8 +48,10 @@ final class Shell {
         sSystemUi = ISystemUiProxy.Stub.asInterface(binder(params, ISystemUiProxy.DESCRIPTOR));
         sSplitScreen = ISplitScreen.Stub.asInterface(binder(params, ISplitScreen.DESCRIPTOR));
         sDesktopMode = IDesktopMode.Stub.asInterface(binder(params, IDesktopMode.DESCRIPTOR));
+        sBubbles = IBubbles.Stub.asInterface(binder(params, IBubbles.DESCRIPTOR));
         Log.i(NativeHome.TAG, "shell: split screen " + (sSplitScreen != null ? "offered" : "not offered")
-                + ", desktop windows " + (sDesktopMode != null ? "offered" : "not offered"));
+                + ", desktop windows " + (sDesktopMode != null ? "offered" : "not offered")
+                + ", bubbles " + (sBubbles != null ? "offered" : "not offered"));
         for (Listener listener : sListeners) listener.shellChanged();
     }
 
@@ -75,6 +79,11 @@ final class Shell {
     /** WM Shell's desktop windows; null where the device cannot enter desktop mode. */
     static IDesktopMode desktopMode() {
         return sDesktopMode;
+    }
+
+    /** WM Shell's bubbles, for a bubble bar (SlideOver); null before SystemUI bound the recents service. */
+    static IBubbles bubbles() {
+        return sBubbles;
     }
 
     /**
