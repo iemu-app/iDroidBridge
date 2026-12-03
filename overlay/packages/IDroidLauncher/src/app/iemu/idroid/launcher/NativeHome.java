@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package app.iemu.idroid.launcher;
 
+import android.app.ActivityOptions;
 import android.app.SearchManager;
 import android.app.role.OnRoleHoldersChangedListener;
 import android.app.role.RoleManager;
@@ -15,6 +16,7 @@ import android.content.pm.LauncherApps;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.database.ContentObserver;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
@@ -482,7 +484,7 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
                     if (type.equals("launcher.open")) mPendingOpen = header;
                     return;
                 }
-                app(type, header.optString("component", ""), header.optInt("user", -1));
+                app(type, header.optString("component", ""), header.optInt("user", -1), transition(mContext, header));
                 break;
             case "launcher.search":
                 if (!mContext.getSystemService(UserManager.class).isUserUnlocked()) {
@@ -492,7 +494,7 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
                 search(header.optString("query", ""));
                 break;
             case "launcher.task":
-                mTasks.command(header.optInt("id", -1), header.optString("action", ""));
+                mTasks.command(header.optInt("id", -1), header.optString("action", ""), transition(mContext, header));
                 break;
             case "launcher.split":
                 mTasks.split(header.optInt("first", -1), header.optInt("second", -1));
@@ -507,13 +509,13 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
                 Shell.panel(mContext, header.optString("panel", ""));
                 break;
             case "launcher.home.go":
-                goHome(false);
+                goHome(false, transition(mContext, header));
                 break;
             case "launcher.cards":
                 setCards(header.optBoolean("shown", false));
                 // Home comes to the front under the cards; a home screen in
                 // front stays, so a panel the host opens over it stays too.
-                if (mCards && !mResumed) goHome(true);
+                if (mCards && !mResumed) goHome(true, null);
                 break;
             case "launcher.layout":
                 mFiles.post(() -> files(() -> mAppFiles.writeLayout(body) ? Set.of(AppFiles.LAYOUT) : Set.of()));
@@ -533,8 +535,19 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
         mFiles.post(() -> files(() -> mAppFiles.badges(counts)));
     }
 
+    /**
+     * The start options of what the host asks with `animate` false
+     * (`launcher.motion`): the host draws the motion, so WM Shell plays none
+     * of its own (a custom task transition without resources is none). Null,
+     * Android's own transition, otherwise.
+     */
+    static Bundle transition(Context context, JSONObject header) {
+        if (header.optBoolean("animate", true)) return null;
+        return ActivityOptions.makeCustomTaskAnimation(context, 0, 0, null, null, null).toBundle();
+    }
+
     /** Opens an application, or its details, for a launcher activity of one of the user's profiles. */
-    private void app(String type, String flattened, int user) {
+    private void app(String type, String flattened, int user, Bundle options) {
         ComponentName component = ComponentName.unflattenFromString(flattened);
         UserHandle profile = null;
         for (UserHandle candidate : mContext.getSystemService(UserManager.class).getUserProfiles()) {
@@ -553,7 +566,7 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
         try {
             if (type.equals("launcher.open")) {
                 if (!mTasks.openInDesktop(component, profile)) {
-                    mLauncherApps.startMainActivity(component, profile, null, null);
+                    mLauncherApps.startMainActivity(component, profile, null, options);
                 }
             } else {
                 mLauncherApps.startAppDetailsActivity(component, profile, null, null);
@@ -581,12 +594,12 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
         }
     }
 
-    private void goHome(boolean cards) {
+    private void goHome(boolean cards, Bundle options) {
         Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (cards) home.putExtra(EXTRA_CARDS, true);
         try {
-            mContext.startActivity(home);
+            mContext.startActivity(home, options);
         } catch (RuntimeException e) {
             Log.w(TAG, "launcher.home.go: " + e);
         }

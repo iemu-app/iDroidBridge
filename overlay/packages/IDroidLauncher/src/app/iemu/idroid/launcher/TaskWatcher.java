@@ -11,6 +11,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.LauncherApps;
 import android.content.pm.PackageManager;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.RemoteException;
 import android.os.UserHandle;
@@ -430,9 +431,9 @@ final class TaskWatcher implements Shell.Listener {
      * The host's `launcher.task`: brings a listed task to the front, removes
      * it, or in PC mode minimizes its desktop window. In PC mode a desktop
      * window comes to the front restored, and another open task comes to the
-     * front as one.
+     * front as one. Outside it `options` start the task (NativeHome.transition).
      */
-    void command(int id, String action) {
+    void command(int id, String action, Bundle options) {
         mHandler.post(() -> {
             RecentTasks.Entry entry = mListed.get(id);
             if (entry == null) {
@@ -447,7 +448,7 @@ final class TaskWatcher implements Shell.Listener {
                     } else if (desktop != null && entry.running) {
                         desktop.moveToDesktop(id, DesktopModeTransitionSource.TASKBAR, null, null);
                     } else {
-                        ActivityTaskManager.getService().startActivityFromRecents(id, null);
+                        ActivityTaskManager.getService().startActivityFromRecents(id, options);
                     }
                 } else if ("remove".equals(action)) {
                     ActivityTaskManager.getService().removeTask(id);
