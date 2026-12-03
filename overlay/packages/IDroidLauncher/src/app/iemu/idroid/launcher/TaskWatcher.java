@@ -55,7 +55,8 @@ final class TaskWatcher implements Shell.Listener {
     // WM Shell's split screen (SplitScreen.STAGE_TYPE_*, SplitScreenConstants).
     private static final int STAGE_MAIN = 0;
     private static final int STAGE_SIDE = 1;
-    private static final int SPLIT_POSITION_TOP_OR_LEFT = 0;
+    static final int SPLIT_POSITION_TOP_OR_LEFT = 0;
+    static final int SPLIT_POSITION_BOTTOM_OR_RIGHT = 1;
     private static final int SNAP_TO_2_50_50 = 1;
 
     interface Sink {
@@ -425,6 +426,56 @@ final class TaskWatcher implements Shell.Listener {
                 Shell.failed("startTasks", e);
             }
         });
+    }
+
+    /**
+     * The host's `launcher.split.open`: WM Shell's split screen shows a
+     * launcher activity at `position` (SPLIT_POSITION_*), beside the
+     * application in front, which takes the other side, or in place of the
+     * application at that side of the split screen shown. Shell finds the
+     * activity's task in the background, or starts one. Where it cannot be
+     * (no split screen from SystemUI, PC mode, no application in front, no
+     * launch intent), `fullScreen` opens it as launcher.open does.
+     */
+    void splitOpen(ComponentName component, UserHandle user, int position, Runnable fullScreen) {
+        mHandler.post(() -> {
+            ISplitScreen split = Shell.splitScreen();
+            String refused;
+            if (split == null) {
+                refused = "SystemUI handed no split screen";
+            } else if (mDesktop) {
+                refused = "PC mode has desktop windows";
+            } else if (!applicationInFront()) {
+                refused = "no application is in front";
+            } else {
+                try {
+                    PendingIntent intent = mContext.getSystemService(LauncherApps.class)
+                            .getMainActivityLaunchIntent(component, null, user);
+                    if (intent != null) {
+                        split.startIntent(intent, user.getIdentifier(), null, position, null, null);
+                        return;
+                    }
+                    refused = "no launch intent";
+                } catch (RemoteException | RuntimeException e) {
+                    Shell.failed("startIntent", e);
+                    refused = e.toString();
+                }
+            }
+            Log.w(NativeHome.TAG, "launcher.split.open " + component.flattenToShortString() + ": " + refused
+                    + "; it opens full screen");
+            fullScreen.run();
+        });
+    }
+
+    /** Handler thread: whether an application's task is in front (not HOME, not this launcher's). */
+    private boolean applicationInFront() {
+        try {
+            return RunningTaskFront.of(mContext.getSystemService(ActivityManager.class).getRunningTasks(1),
+                    mContext.getPackageName()) != null;
+        } catch (RuntimeException e) {
+            Log.w(NativeHome.TAG, "tasks: " + e);
+            return false;
+        }
     }
 
     /**

@@ -103,7 +103,7 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
     private int mGestureInset;
     private String mLastHome;
     private boolean mWaitingForUnlock;
-    /** A launcher.open or launcher.search the host sent before the user was unlocked. */
+    /** A launcher.open, launcher.split.open or launcher.search the host sent before the user was unlocked. */
     private JSONObject mPendingOpen;
     /**
      * The host shows its cards (launcher.cards): the home screen is in front
@@ -459,7 +459,8 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
         try {
             JSONObject header = new JSONObject().put("t", "launcher.bar").put("sw", bar.smallestWidthDp())
                     .put("kind", bar.kind()).put("shown", bar.shown()).put("height", bar.height())
-                    .put("dark", bar.dark()).put("ime", bar.imeShown());
+                    .put("dark", bar.dark()).put("ime", bar.imeShown())
+                    .put("split", bar.splitLeftRight() ? "leftright" : "topbottom");
             String text = header.toString();
             if (text.equals(mLastBar)) return;
             if (mRelay.send(header, null)) mLastBar = text;
@@ -524,6 +525,13 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
                 break;
             case "launcher.split":
                 mTasks.split(header.optInt("first", -1), header.optInt("second", -1));
+                break;
+            case "launcher.split.open":
+                if (!mContext.getSystemService(UserManager.class).isUserUnlocked()) {
+                    mPendingOpen = header;
+                    return;
+                }
+                splitOpen(header);
                 break;
             case "launcher.mode":
                 setMode(header.optString("mode", null));
@@ -594,6 +602,33 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
             }
         } catch (RuntimeException e) {
             Log.w(TAG, type + " " + flattened + ": " + e);
+        }
+    }
+
+    /**
+     * The host's `launcher.split.open`: a launcher activity opens in WM
+     * Shell's split screen at `position` ("first", the left or the top;
+     * "second"), beside the application in front or in place of the one on
+     * that side of the split screen shown (TaskWatcher); where it cannot, it
+     * opens as launcher.open opens it.
+     */
+    private void splitOpen(JSONObject header) {
+        String flattened = header.optString("component", "");
+        int user = header.optInt("user", -1);
+        ComponentName component = ComponentName.unflattenFromString(flattened);
+        UserHandle profile = launcherProfile("launcher.split.open", component, flattened, user);
+        if (profile == null) return;
+        String position = header.optString("position", "");
+        Runnable fullScreen = () -> mMain.post(() -> {
+            if (mRunning) app("launcher.open", flattened, user, null);
+        });
+        if (position.equals("first")) {
+            mTasks.splitOpen(component, profile, TaskWatcher.SPLIT_POSITION_TOP_OR_LEFT, fullScreen);
+        } else if (position.equals("second")) {
+            mTasks.splitOpen(component, profile, TaskWatcher.SPLIT_POSITION_BOTTOM_OR_RIGHT, fullScreen);
+        } else {
+            Log.w(TAG, "launcher.split.open: no side " + position + "; it opens full screen");
+            fullScreen.run();
         }
     }
 
