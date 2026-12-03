@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# A bubble goes full screen (its menu, a drag), and an application's handle
+# menu puts it in a bubble: Slide Over from the app's own menu.
+flag_value {
+  package: "com.android.wm.shell"
+  name: "enable_bubble_to_fullscreen"
+  state: ENABLED
+  permission: READ_ONLY
+}

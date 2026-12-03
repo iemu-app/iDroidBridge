@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# App bubbles on a large screen that can host desktop windows (the product's
+# config_isDesktopModeSupported on sw600dp): Slide Over is WM Shell's bubble
+# bar in tablet mode, which needs Shell's bubble root task and its drop
+# targets there.
+flag_value {
+  package: "com.android.wm.shell"
+  name: "disable_bubble_anything_desktop_windowing"
+  state: DISABLED
+  permission: READ_ONLY
+}
