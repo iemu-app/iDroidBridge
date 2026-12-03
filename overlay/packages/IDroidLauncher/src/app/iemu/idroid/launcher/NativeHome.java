@@ -350,11 +350,13 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
     /**
      * A HOME intent reached the home screen. Unless it is the one that brings
      * the home screen under the host's cards, it is Android's Home (the
-     * button, the gesture's result, an application's intent): the cards close.
+     * button, the gesture's result, an application's intent): the cards
+     * close, and over the home screen shown (`again`) the host goes back to
+     * its first page.
      */
-    void homeIntent(Intent intent) {
+    void homeIntent(Intent intent, boolean again) {
         if (intent != null && intent.getBooleanExtra(EXTRA_CARDS, false)) return;
-        if (!mCards) return;
+        if (!mCards && !again) return;
         setCards(false);
         overview("hide");
     }
