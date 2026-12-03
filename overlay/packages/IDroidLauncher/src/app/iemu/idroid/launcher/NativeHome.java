@@ -367,6 +367,8 @@ final class NativeHome implements HostRelay.Listener, NavBar.Listener {
         if (mHome != home) return;
         mResumed = resumed;
         sendHome();
+        // The App Library's suggestions follow the apps' use.
+        if (resumed && !mWaitingForUnlock) mFiles.post(() -> files(mAppFiles::refreshUsage));
     }
 
     /** Whether the window shows the region (not Android's grid). */
