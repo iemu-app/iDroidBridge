@@ -6,6 +6,7 @@ import android.app.WindowConfiguration;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
@@ -61,6 +62,8 @@ final class SlideOver implements Shell.Listener {
     private static final int MAX_TASKS = 64;
     /** WM Shell lays the panel out after it shows or moves: its frame is read again a moment later. */
     private static final long[] SETTLE_MS = {150, 500, 1200};
+    /** Shell lays its window out for a new screen on its own time: the bar's place is told again then. */
+    private static final long SCREEN_SETTLE_MS = 500;
 
     interface Sink {
         /** Sends the message; false when no host takes it. */
@@ -91,6 +94,7 @@ final class SlideOver implements Shell.Listener {
     private final Handler mHandler;
     private final Sink mSink;
     private final Runnable mMeasure = this::measure;
+    private final Runnable mPlaceAgain = () -> place(true);
     /** The host asks for Slide Over, in tablet mode. */
     private boolean mWanted;
     /** The navigation bar's height at the bottom of the screen, in pixels; 0 while it does not show. */
@@ -109,6 +113,9 @@ final class SlideOver implements Shell.Listener {
     /** The frame of the selected bubble's task while the panel shows, in pixels; null while unknown. */
     private Rect mPanel;
     private String mLastSent;
+    /** Where Shell was last told its bar begins, and the screen it was told for. */
+    private int mPlacedBottom = -1;
+    private String mPlacedScreen;
 
     private final IBubblesListener.Stub mListener = new IBubblesListener.Stub() {
         @Override
@@ -161,17 +168,41 @@ final class SlideOver implements Shell.Listener {
     void navigationChanged(int navigation) {
         mHandler.post(() -> {
             mNavigation = navigation;
-            IBubbles bubbles = mBubbles;
-            if (bubbles == null) return;
-            // Shell holds the panel's frame after each change of its own
-            // configuration until the bar says where it is, even unchanged.
-            try {
-                bubbles.updateBubbleBarTopToScreenBottom(bottom());
-            } catch (RemoteException | RuntimeException e) {
-                Shell.failed("updateBubbleBarTopToScreenBottom", e);
+            if (mBubbles == null) return;
+            String screen = mPlacedScreen;
+            if (!place(false)) return;
+            if (!Objects.equals(screen, mPlacedScreen)) {
+                mHandler.removeCallbacks(mPlaceAgain);
+                mHandler.postDelayed(mPlaceAgain, SCREEN_SETTLE_MS);
             }
             measureSoon();
         });
+    }
+
+    /**
+     * Tells Shell where its bar would begin: the panel stands above. Shell
+     * holds the panel's frame after it lays its window out anew (a new
+     * screen, its first bubble) until the bar says where it is, even
+     * unchanged; otherwise only a change is told (`force` false). True
+     * when it told.
+     */
+    private boolean place(boolean force) {
+        IBubbles bubbles = mBubbles;
+        if (bubbles == null) return false;
+        int bottom = bottom();
+        Configuration configuration = mContext.getResources().getConfiguration();
+        String screen = configuration.screenWidthDp + "x" + configuration.screenHeightDp + "@"
+                + configuration.densityDpi;
+        if (!force && bottom == mPlacedBottom && screen.equals(mPlacedScreen)) return false;
+        try {
+            bubbles.updateBubbleBarTopToScreenBottom(bottom);
+            mPlacedBottom = bottom;
+            mPlacedScreen = screen;
+            return true;
+        } catch (RemoteException | RuntimeException e) {
+            Shell.failed("updateBubbleBarTopToScreenBottom", e);
+            return false;
+        }
     }
 
     /** SystemUI handed new interfaces: the bubble bar is the new Shell's. */
@@ -193,8 +224,8 @@ final class SlideOver implements Shell.Listener {
             // Shell sends the whole state once both are there.
             bubbles.registerBubbleListener(mListener);
             bubbles.setHasBubbleBar(true);
-            bubbles.updateBubbleBarTopToScreenBottom(bottom());
             mBubbles = bubbles;
+            place(true);
             Log.i(NativeHome.TAG, "slide over: the home screen is the bubble bar");
         } catch (RemoteException | RuntimeException e) {
             Shell.failed("setHasBubbleBar", e);
@@ -205,6 +236,9 @@ final class SlideOver implements Shell.Listener {
         IBubbles bubbles = mBubbles;
         mBubbles = null;
         mHandler.removeCallbacks(mMeasure);
+        mHandler.removeCallbacks(mPlaceAgain);
+        mPlacedBottom = -1;
+        mPlacedScreen = null;
         mOrder.clear();
         mSuppressed.clear();
         mSelected = null;
@@ -252,10 +286,12 @@ final class SlideOver implements Shell.Listener {
             mExpanded = false;
         }
         if (!mExpanded) mPanel = null;
+        boolean expanding = (update.initialState || update.expandedChanged) && update.expanded;
+        // Shell lays its window out anew for its first bubble, and an
+        // expansion waits for the bar.
+        place(update.initialState || update.addedBubble != null || expanding);
         try {
-            // Shell waits for the bar's place after it lays its window out anew.
-            bubbles.updateBubbleBarTopToScreenBottom(bottom());
-            if ((update.initialState || update.expandedChanged) && update.expanded) bubbles.showExpandedView();
+            if (expanding) bubbles.showExpandedView();
         } catch (RemoteException | RuntimeException e) {
             Shell.failed("showExpandedView", e);
         }
@@ -312,7 +348,9 @@ final class SlideOver implements Shell.Listener {
             try {
                 switch (action) {
                     case "show":
-                        if (listed) bubbles.showBubble(key, bottom());
+                        if (!listed) break;
+                        mPlacedBottom = bottom();
+                        bubbles.showBubble(key, mPlacedBottom);
                         break;
                     case "collapse":
                         bubbles.collapseBubbles();
@@ -326,7 +364,8 @@ final class SlideOver implements Shell.Listener {
                         // Shell takes the side without telling its bar.
                         mLeft = location == BubbleBarLocation.LEFT;
                         mPanel = null;
-                        bubbles.stopBubbleDrag(location, bottom());
+                        mPlacedBottom = bottom();
+                        bubbles.stopBubbleDrag(location, mPlacedBottom);
                         send();
                         measureSoon();
                         break;
@@ -369,8 +408,8 @@ final class SlideOver implements Shell.Listener {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
             BubbleBarLocation location = location(side);
             if (location != null) mLeft = location == BubbleBarLocation.LEFT;
+            place(true);
             try {
-                bubbles.updateBubbleBarTopToScreenBottom(bottom());
                 bubbles.showAppBubble(intent, user, EntryPoint.LAUNCHER_ICON_MENU, location);
             } catch (RemoteException | RuntimeException e) {
                 Shell.failed("showAppBubble", e);
