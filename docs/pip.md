@@ -68,7 +68,7 @@ App releaseOutputBuffer → SurfaceFlinger latch → drm_hwcomposer：NV12 沒�
 - channel 打開時讀一次 capset 24（`GET_CAPS`，`cap_set_ver` 0，`{version, maximumLayers}`）。version ≥ 2 才送 v2，否則照舊送 v1（只有 sideband 區域）。
 - v2：`{0x324c444b "KDL2", scanout, count}`，再 `count` 筆各 14 個 u32：v1 的 8 個字（id、x、y、寬、高、z、alpha 0..65535、flags），接著 resource id、來源裁切（buffer 像素；x、y 取 floor，寬、高四捨五入）、transform（1 水平翻轉、2 垂直翻轉、4 旋轉 90°）。
 - flags：bit 0 影片、bit 1 shadow，影片紀錄兩個都設。sideband 區域在前（flags 0、後 6 個字為 0），影片依 z 在後；一次最多 16 筆（host 的 `maximumLayers` 較小時用它），多的丟掉。
-- 影片圖層：合成類型不是 sideband／純色、buffer 是 NV12 或 P010 且有 prime fd、顯示框不空。這個產品只有解碼器產生這兩種格式（沒有相機 HAL），所以不看 usage。id 是 `0x80000000 | (layer id & 0x7fffffff)`。
+- 影片圖層：合成類型不是 sideband／純色、buffer 是 NV12 或 P010、gralloc usage 有 `VIDEO_DECODER`（解碼器配的 buffer）、有 prime fd、顯示框不空。usage 由 mapper 的 metadata 帶進 buffer 資訊。相機的畫面也是 NV12（例如 SurfaceView 裡的預覽），但 usage 沒有 `VIDEO_DECODER`，host 也沒有它的畫面，所以一律留給 guest 合成。id 是 `0x80000000 | (layer id & 0x7fffffff)`。
 - resource id：在 channel 自己的 render node 上 `drmPrimeFDToHandle` → `RESOURCE_INFO` → 立刻 `GEM_CLOSE`（不碰 composer 的 KMS fd），依 dma-buf 的 inode 快取（最多 64 筆）；匯入失敗就略過那層。每次匯入與關閉，kernel 也會對 channel 的 context 送 `CTX_ATTACH_RESOURCE`／`CTX_DETACH_RESOURCE`，host 應該當成 no-op（現在回 `errorInvalidContext`，guest kernel 會記限速的錯誤）。
 - 顯示方式完全不變。影片播放時 buffer 輪替，清單幾乎每幀都變，「沒變就不送」很少命中。
 
@@ -78,7 +78,7 @@ DeviceChecker 的「影片播放」（H.264 1280x720 到 SurfaceView，6 秒，1
 
 ## 階段 2 做法（Kernarium route p0017、runtime API 35）
 
-- guest：host 的 capset 24 是版本 3 時，SurfaceFlinger 要 DEVICE 合成、buffer 是 NV12／P010、有 prime fd、已知 resource id、顯示框不空的圖層成為 `kHostVideo`：比照 sideband 規劃（不占平面、不進 client 合成），client target 在那裡清成透明，回報給 SurfaceFlinger 的仍是 DEVICE；紀錄只設影片 flag。版本 2 的 host 照舊收到影子紀錄，SurfaceFlinger 要 CLIENT 的圖層（圓角、陰影）也留給 guest 合成。
+- guest：host 的 capset 24 是版本 3 時，SurfaceFlinger 要 DEVICE 合成、buffer 是解碼器寫的 NV12／P010（同階段 1 的判斷，看 usage）、有 prime fd、已知 resource id、顯示框不空的圖層成為 `kHostVideo`：比照 sideband 規劃（不占平面、不進 client 合成），client target 在那裡清成透明，回報給 SurfaceFlinger 的仍是 DEVICE；紀錄只設影片 flag。版本 2 的 host 照舊收到影子紀錄，SurfaceFlinger 要 CLIENT 的圖層（圓角、陰影）也留給 guest 合成。
 - host：Andarium 開機時設 `host_video_layers`，picture index 就標成「host 顯示」，capset 回報版本 3，解碼器保留每張畫面的 CVPixelBuffer。每個串流只留最近 6 張的 CVPixelBuffer，顯示了某一張就放掉更早的。圖層清單整份驗證過才查 index，所以被拒的清單不會改變任何東西；查不到畫面時沿用該圖層上一張，清單不再列它或裝置重設時才放掉。
 - Andarium：每個影片圖層一個 `GuestVideoView`：AVSampleBufferDisplayLayer 放在裁切用的外框裡，用 frame 對準來源裁切（以 buffer 的 clean aperture 為準），先翻轉再旋轉 90°，每張新畫面以「立即顯示」送進去；和區域一起依 z 排在 Metal 畫面下方，觸控仍歸 guest。
 - release fence：host 顯示的是解碼器自己的 CVPixelBuffer，不是 guest 的 buffer，所以影片 buffer 下一幀就能交還，不需要等 host。
