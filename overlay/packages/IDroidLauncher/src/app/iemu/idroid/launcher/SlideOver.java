@@ -351,6 +351,12 @@ final class SlideOver implements Shell.Listener {
                         if (!listed) break;
                         mPlacedBottom = bottom();
                         bubbles.showBubble(key, mPlacedBottom);
+                        // Shell tells its bar nothing of an expansion the bar asked for.
+                        mSelected = key;
+                        mExpanded = true;
+                        mPanel = null;
+                        send();
+                        measureSoon();
                         break;
                     case "collapse":
                         bubbles.collapseBubbles();
