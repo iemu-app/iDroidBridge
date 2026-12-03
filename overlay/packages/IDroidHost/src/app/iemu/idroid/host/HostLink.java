@@ -51,7 +51,7 @@ final class HostLink {
     static final String TAG = "IDroidHost";
     static final int PORT = 5562;
     static final int VERSION = 1;
-    private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "share.receive", "config", "share", "sharesheet", "ime", "open", "media", "photos", "camera", "webview", "nowplaying", "pip", "speech", "launcher", "launcher.info", "launcher.cards", "launcher.layout2", "launcher.search", "launcher.split", "launcher.bar", "launcher.desktop", "launcher.panels", "screen"};
+    private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "share.receive", "config", "share", "sharesheet", "ime", "open", "media", "photos", "camera", "webview", "nowplaying", "pip", "speech", "launcher", "launcher.info", "launcher.cards", "launcher.layout2", "launcher.search", "launcher.split", "launcher.bar", "launcher.desktop", "launcher.panels", "launcher.motion", "screen"};
 
     private static HostLink sInstance;
 
