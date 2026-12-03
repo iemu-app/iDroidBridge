@@ -73,6 +73,7 @@ final class NavBar {
     private boolean mAdded;
     private int mRetries;
     private boolean mLarge;
+    private boolean mLandscape;
     private int mSmallestWidthDp;
     private boolean mGestures;
     /** What the host draws: "tablet", "pc", or null while no host draws the bar. */
@@ -191,6 +192,19 @@ final class NavBar {
         return mDark;
     }
 
+    /**
+     * Whether WM Shell's split screen places its two applications side by
+     * side on the screen as it stands, else one above the other: as
+     * SplitScreenUtils.isLeftRightSplit decides, from the framework's
+     * config_leftRightSplitInPortrait, the smallest width and the orientation.
+     */
+    boolean splitLeftRight() {
+        Resources res = mContext.getResources();
+        int id = res.getIdentifier("config_leftRightSplitInPortrait", "bool", "android");
+        boolean inPortrait = id != 0 && res.getBoolean(id);
+        return inPortrait && mLarge ? !mLandscape : mLandscape;
+    }
+
     boolean imeShown() {
         return mImeShown;
     }
@@ -204,6 +218,7 @@ final class NavBar {
         float density = mContext.getResources().getConfiguration().densityDpi / 160f;
         mSmallestWidthDp = Math.round(Math.min(size.x, size.y) / density);
         mLarge = mSmallestWidthDp >= LARGE_SCREEN_DP;
+        mLandscape = size.x >= size.y;
         mGestures = gestures();
         if (!mLarge) {
             remove();
