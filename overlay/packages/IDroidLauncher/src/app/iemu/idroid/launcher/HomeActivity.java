@@ -58,6 +58,12 @@ public final class HomeActivity extends Activity implements NativeHome.Home {
     private boolean mCardsBackRegistered;
     /** Whether the home screen shows, from its resumption to its stop: HOME then is Home again. */
     private boolean mShown;
+    /**
+     * A HOME that came while the home screen was paused for it, told to the
+     * host once the home screen is resumed and shown again.
+     */
+    private Intent mHomeIntent;
+    private boolean mHomeAgain;
 
     /** The native half of Sideband, in the home screen's own library. */
     private static final class Region {
@@ -97,6 +103,11 @@ public final class HomeActivity extends Activity implements NativeHome.Home {
         super.onResume();
         mShown = true;
         mNative.resumed(this, true);
+        if (mHomeIntent != null) {
+            Intent intent = mHomeIntent;
+            mHomeIntent = null;
+            mNative.homeIntent(intent, mHomeAgain);
+        }
     }
 
     @Override
@@ -108,6 +119,7 @@ public final class HomeActivity extends Activity implements NativeHome.Home {
     @Override
     protected void onStop() {
         mShown = false;
+        mHomeIntent = null;
         super.onStop();
     }
 
@@ -130,7 +142,8 @@ public final class HomeActivity extends Activity implements NativeHome.Home {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (mGrid != null) mGrid.scrollToTop();
-        mNative.homeIntent(intent, mShown);
+        mHomeIntent = intent;
+        mHomeAgain = mShown;
     }
 
     /** The home screen has nothing to go back to, but the host's cards close. */
