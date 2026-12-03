@@ -46,7 +46,7 @@ guest 用 `drm_hwcomposer` 透過 virtio-gpu 輸出單一 scanout，整個畫面
 3. 每一幀的 SIDEBAND layer 清單（id、顯示位置、z-order、透明度）由 drm_hwcomposer 在該幀的 atomic commit 之前，經 virtio-gpu 的私有 context 類型（display layers，capset 24，開在 render node 上）以 SUBMIT_3D 送出；它和該幀的 RESOURCE_FLUSH 走同一條 control queue，host 依序處理，所以清單跟著那一幀生效（Kernarium route p0017 與 `darwin/device/gpu`）。
 4. host 端的 Metal layer 改成不透明度依 alpha，WKWebView 放在它底下，依清單擺放與裁切。
 
-觸控：GuestMetalView 的 hit-test 在「洞」的範圍內放行，讓觸控直接落到 WKWebView；洞上面如果有 Android 的 layer（z-order 較高），就照常交給 guest。
+觸控：GuestMetalView 的 hit-test 在「洞」的範圍內放行，讓觸控直接落到 WKWebView；洞上面如果有 Android 的 layer（z-order 較高），就照常交給 guest。手勢導覽時，從 SystemUI 返回手勢區開始的觸控另外複製一份給 guest 的觸控螢幕，WKWebView 照樣收到（主機服務 `webview.edges`），返回手勢在網頁上也能用；WebView 收下複本、不交給上層。
 
 ### 語意對照
 
