@@ -264,7 +264,7 @@ host 依播放中的速度從 `position` 推算目前位置。
 
 ### 保持螢幕開啟（`screen`，版本 1）
 
-Android 的螢幕不會自己逾時（`screen_off_timeout` 是 `INT_MAX`），裝置何時休眠由 host 決定。`app.iemu.idroid.host` 的 `ScreenBridge` 監聽 PowerManager 預設顯示器的螢幕逾時政策（app 視窗的保持螢幕開啟、或保持螢幕開啟的 wake lock，包括充電時保持開啟）。
+Android 的螢幕不會自己逾時（`screen_off_timeout` 是 `INT_MAX`），裝置何時休眠由 host 決定。`app.iemu.idroid.host` 的 `ScreenBridge` 監聽 PowerManager 預設顯示器的螢幕逾時政策（app 視窗的保持螢幕開啟、或保持螢幕開啟的 wake lock；充電時保持開啟不算）。
 
 | `t` | 方向 | 欄位 | 意義 |
 |---|---|---|---|
