@@ -300,6 +300,11 @@ public final class WebViewRelay extends ContentProvider {
                     link.send(Frame.header("webview.scrollto").put("id", id).put("x", in.getDouble("x"))
                             .put("y", in.getDouble("y")), null);
                     break;
+                case "edges":
+                    if (!link.offers("webview.edges")) return null;
+                    link.send(Frame.header("webview.edges").put("id", id).put("left", Math.max(0, in.getInt("left")))
+                            .put("right", Math.max(0, in.getInt("right"))), null);
+                    break;
                 case "authanswer": {
                     int request = in.getInt("req");
                     if (!sQuestions.remove(request, id)) return null;

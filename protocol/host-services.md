@@ -368,8 +368,11 @@ Android 的 WebView 由裝置的 web view 顯示（`docs/webview.md`）。WebVie
 | `webview.close` | host → guest | `id` | 頁面關閉自己的視窗（`onCloseWindow`） |
 | `webview.longpress` | host → guest | `id`、`req`、`type`、`extra`、`href`、`src`、`title` | 長按連結或圖片：guest 設好 `getHitTestResult` 與 `requestFocusNodeHref`／`requestImageRef` 的值後 `performLongClick` |
 | `webview.longpress.answer` | guest → host | `req`、`handled` | app 處理了就不顯示裝置的選單；host 最多等 1 秒 |
+| `webview.edges` | guest → host | `id`、`left`、`right`（顯示器的像素） | SystemUI 的返回手勢區（雙方的 `caps` 都有 `webview.edges` 時）：x 小於 `left`，或 `right` 不是 0 而 x 大於等於 `right` 的觸控從返回手勢區開始；0 表示那一側沒有。provider 取 WebView 視窗左右的 system gesture inset（SystemUI 只在手勢導覽時給；那一側有 mandatory system gesture inset 的是導覽列，不算），換成顯示器的座標；視窗 attach、layout、取得焦點時有變才送 |
 
-host 重新連上時，guest 為每個還在的 WebView 再送一次 `webview.create`，provider 重送設定、JS 物件、文件開始腳本與 listener 並重新載入目前的網址，`WebViewRelay` 也重新要求 cookie。
+觸控：web view 收下它範圍裡的每個觸控。從 WebView 最後回報的返回手勢區（`webview.edges`）開始的手指，host 另外從開始到結束複製一份給 guest 的觸控螢幕（web view 照樣收到），SystemUI 的返回手勢因此看得到它；WebView 收下這份複本（有 host 的 web view 時 `onTouchEvent` 一律回 true，`ACTION_DOWN` 時要求上層不要攔截），app 不拿它做事。返回成立時頁面已經跟著動了一點。
+
+host 重新連上時，guest 為每個還在的 WebView 再送一次 `webview.create`，provider 重送設定、JS 物件、文件開始腳本、listener 與返回手勢區並重新載入目前的網址，`WebViewRelay` 也重新要求 cookie。
 
 ### 文字轉語音（`speech`，版本 1）
 

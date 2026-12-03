@@ -32,6 +32,7 @@ import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.ViewStructure;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -124,6 +125,8 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     private InvocationHandler mCompat;
     /** The WebView's message channels. */
     private final Ports mPorts = new Ports(this::call);
+    /** Where the back gesture starts, as the device hears it. */
+    private final BackBands mBackBands;
     /** Where the page is scrolled and how large it is, as last reported, in the device's points:
      * x, y, content width and height, view width and height, zoom. */
     private double[] mScroll;
@@ -154,6 +157,7 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
         mPrivate = privateAccess;
         mContext = webView.getContext();
         mInjection = new Injection(webView, this::call);
+        mBackBands = new BackBands(webView, this::call);
     }
 
     /** The WebView's side of AndroidX WebKit's boundary (Compat). */
@@ -931,6 +935,7 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
                 sendSettings();
                 sendInterfaces();
                 mInjection.resend();
+                mBackBands.resend();
                 if (mUrl != null && !mUrl.isEmpty()) loadUrl(mUrl);
                 break;
             case Host.INVOKE: {
@@ -1150,10 +1155,12 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     @Override public boolean onKeyMultiple(int keyCode, int repeatCount, KeyEvent event) { return false; }
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) { return false; }
     @Override public boolean onKeyUp(int keyCode, KeyEvent event) { return false; }
-    @Override public void onAttachedToWindow() {}
-    @Override public void onDetachedFromWindow() {}
+    @Override public void onAttachedToWindow() { mBackBands.attached(); }
+    @Override public void onDetachedFromWindow() { mBackBands.detached(); }
     @Override public void onVisibilityChanged(View changedView, int visibility) {}
-    @Override public void onWindowFocusChanged(boolean hasWindowFocus) {}
+    @Override public void onWindowFocusChanged(boolean hasWindowFocus) {
+        if (hasWindowFocus) mBackBands.update();
+    }
     @Override public void onFocusChanged(boolean focused, int direction, Rect previouslyFocusedRect) {}
     @Override public boolean setFrame(int left, int top, int right, int bottom) {
         return mPrivate.super_setFrame(left, top, right, bottom);
@@ -1171,7 +1178,20 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
         if (!mApplyingScroll && mScroll != null) scrollDevice(l, t);
     }
     @Override public boolean dispatchKeyEvent(KeyEvent event) { return mPrivate.super_dispatchKeyEvent(event); }
-    @Override public boolean onTouchEvent(MotionEvent ev) { return false; }
+    /**
+     * The page takes its touches on the device. Android gets a copy of one
+     * that starts in a back gesture band (BackBands), for SystemUI; the WebView
+     * takes it, as Chromium's takes every touch, and keeps its parents from
+     * intercepting it, so the application does nothing with it.
+     */
+    @Override public boolean onTouchEvent(MotionEvent ev) {
+        if (mId < 0) return false;
+        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            ViewParent parent = mWebView.getParent();
+            if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
+        }
+        return true;
+    }
     @Override public boolean onHoverEvent(MotionEvent event) { return mPrivate.super_onHoverEvent(event); }
     @Override public boolean onGenericMotionEvent(MotionEvent event) {
         return mPrivate.super_onGenericMotionEvent(event);
