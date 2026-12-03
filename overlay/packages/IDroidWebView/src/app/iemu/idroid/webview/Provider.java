@@ -68,9 +68,11 @@ import java.io.File;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executor;
@@ -151,6 +153,10 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     private int mProgress;
     private boolean mCanGoBack;
     private boolean mCanGoForward;
+    /** The back-forward list of the last state: its pages' addresses and titles, and the current one. */
+    private List<String> mHistoryUrls = new ArrayList<>();
+    private List<String> mHistoryTitles = new ArrayList<>();
+    private int mHistoryIndex = -1;
 
     Provider(WebView webView, WebView.PrivateAccess privateAccess) {
         mWebView = webView;
@@ -600,7 +606,7 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
 
     @Override
     public WebBackForwardList copyBackForwardList() {
-        return new History();
+        return new History(mHistoryUrls, mHistoryTitles, mHistoryIndex);
     }
 
     @Override
@@ -877,6 +883,13 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
                 int progress = data.getInt("progress");
                 mCanGoBack = data.getBoolean("back");
                 mCanGoForward = data.getBoolean("forward");
+                List<String> urls = new ArrayList<>();
+                ArrayList<String> pages = data.getStringArrayList("historyUrls");
+                if (pages != null) for (String page : pages) urls.add(Local.guest(page));
+                ArrayList<String> titles = data.getStringArrayList("historyTitles");
+                mHistoryUrls = urls;
+                mHistoryTitles = titles != null ? titles : new ArrayList<>();
+                mHistoryIndex = data.getInt("index", -1);
                 boolean titled = title != null && !title.isEmpty() && !title.equals(mTitle);
                 boolean advanced = progress != mProgress;
                 mTitle = title;

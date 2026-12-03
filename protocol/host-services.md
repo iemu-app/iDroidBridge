@@ -319,7 +319,7 @@ Android 的 WebView 由裝置的 web view 顯示（`docs/webview.md`）。WebVie
 | `webview.eval` | guest → host | `id`、`req`；body 是腳本 | `evaluateJavascript`，以 `webview.result` 回答 |
 | `webview.settings` | guest → host | `id`、`js`、可省略的 `ua`、`windows`、`popups`、`console` | JavaScript 開關與 app 設的 user agent；`windows`、`popups` 是 `supportMultipleWindows`、`javaScriptCanOpenWindowsAutomatically`；`console` 表示 app 的 `WebChromeClient` 讀 console（host 才注入 console 的掛鉤） |
 | `webview.decided` | guest → host | `req`、`override` | app 對 `webview.decide` 的回答：`override` 為 true 時 web view 不前往 |
-| `webview.state` | host → guest | `id`、`url`、`title`、`progress`（0–100）、`back`、`forward`、`loading` | 頁面狀態有變時送出，供 getter 與 `WebChromeClient` 的標題、進度 |
+| `webview.state` | host → guest | `id`、`url`、`title`、`progress`（0–100）、`back`、`forward`、`loading`、`history`（`url`、`title`，由舊到新，目前一頁前後各至多 50 頁）、`index`（目前一頁；沒有頁面時為 -1） | 頁面狀態有變時送出，供 getter、`copyBackForwardList` 與 `WebChromeClient` 的標題、進度 |
 | `webview.page` | host → guest | `id`、`finished`、`url` | 主框架的新文件生效（commit）或載入完成（`onPageStarted`、`onPageFinished`）；與 Chromium 的 WebView 一樣在 commit 時開始，app 在 `onPageStarted` 用 `evaluateJavascript` 注入的腳本才會進到新文件 |
 | `webview.result` | host → guest | `req`、可省略的 `failed`；body 是結果的 JSON | 腳本拋出例外或結果無法以 JSON 表示時是 `null` |
 | `webview.error` | host → guest | `id`、`url`、`code`（`WebViewClient.ERROR_*`）、`description` | 主框架載入失敗（`onReceivedError`） |

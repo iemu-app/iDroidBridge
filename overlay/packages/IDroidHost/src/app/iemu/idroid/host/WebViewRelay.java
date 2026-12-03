@@ -420,6 +420,18 @@ public final class WebViewRelay extends ContentProvider {
                 data.putBoolean("back", header.optBoolean("back"));
                 data.putBoolean("forward", header.optBoolean("forward"));
                 data.putBoolean("loading", header.optBoolean("loading"));
+                JSONArray history = header.optJSONArray("history");
+                ArrayList<String> urls = new ArrayList<>();
+                ArrayList<String> titles = new ArrayList<>();
+                for (int i = 0; history != null && i < history.length(); i++) {
+                    JSONObject page = history.optJSONObject(i);
+                    if (page == null) continue;
+                    urls.add(page.optString("url"));
+                    titles.add(page.optString("title"));
+                }
+                data.putStringArrayList("historyUrls", urls);
+                data.putStringArrayList("historyTitles", titles);
+                data.putInt("index", header.optInt("index", -1));
                 break;
             case "webview.page":
                 what = PAGE;
