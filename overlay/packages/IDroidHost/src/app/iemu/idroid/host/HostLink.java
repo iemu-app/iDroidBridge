@@ -51,7 +51,7 @@ final class HostLink {
     static final String TAG = "IDroidHost";
     static final int PORT = 5562;
     static final int VERSION = 1;
-    private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "share.receive", "config", "share", "sharesheet", "ime", "open", "media", "photos", "camera", "webview", "nowplaying", "pip", "speech", "launcher", "launcher.info", "launcher.cards", "launcher.layout2", "launcher.search", "launcher.split", "launcher.bar", "launcher.desktop", "launcher.panels"};
+    private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "share.receive", "config", "share", "sharesheet", "ime", "open", "media", "photos", "camera", "webview", "nowplaying", "pip", "speech", "launcher", "launcher.info", "launcher.cards", "launcher.layout2", "launcher.search", "launcher.split", "launcher.bar", "launcher.desktop", "launcher.panels", "screen"};
 
     private static HostLink sInstance;
 
@@ -287,6 +287,8 @@ final class HostLink {
                     if (offered.contains("share.receive")) mShares.hostConnected();
                     if (offered.contains("webview")) WebViewRelay.hostConnected(this);
                     if (offered.contains("speech")) SpeechVoices.get(mContext).refresh();
+                    if (offered.contains("screen")) runQuietly("screen",
+                            () -> ScreenBridge.hostConnected(mContext));
                     LauncherRelay.hostChanged(mContext);
                     // The host connects early in the boot, before the user's storage
                     // (preferences, MediaProvider) is there.

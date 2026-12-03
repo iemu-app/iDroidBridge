@@ -262,6 +262,16 @@ host 第一次需要定位時（而且在前景）才向使用者要「使用 Ap
 
 host 依播放中的速度從 `position` 推算目前位置。
 
+### 保持螢幕開啟（`screen`，版本 1）
+
+Android 的螢幕不會自己逾時（`screen_off_timeout` 是 `INT_MAX`），裝置何時休眠由 host 決定。`app.iemu.idroid.host` 的 `ScreenBridge` 監聽 PowerManager 預設顯示器的螢幕逾時政策（app 視窗的保持螢幕開啟、或保持螢幕開啟的 wake lock，包括充電時保持開啟）。
+
+| `t` | 方向 | 欄位 | 意義 |
+|---|---|---|---|
+| `screen.keep_on` | guest → host | `on`（bool） | 有東西讓 Android 的螢幕保持開啟時為 `true`。政策改變就送，host 連上時重送 |
+
+host 在 `on` 為 `true` 時讓裝置保持清醒，否則交給裝置自己的自動鎖定。guest 只在 host 提供 `screen` 時送；host 在 guest 的 hello 有 `screen` 時才依它，否則照舊。
+
 ### 子母畫面（`pip`，host → guest）
 
 ```json
