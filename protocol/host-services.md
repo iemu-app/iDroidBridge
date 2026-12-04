@@ -320,7 +320,7 @@ Android 的 WebView 由裝置的 web view 顯示（`docs/webview.md`）。WebVie
 | `webview.interfaces` | guest → host | `id`、`interfaces`（物件名 → 方法名陣列） | `addJavascriptInterface` 的物件（API 17 起只列標了 `@JavascriptInterface` 的方法）；host 在每個文件開始時為每個物件建立同名的 JS 物件 |
 | `webview.invoke` | host → guest | `id`、`req`、`object`、`method`；body 是參數的 JSON 陣列 | 頁面呼叫了物件的方法：JS 端以帶標記的 `prompt` 同步等待，guest 在 JavaBridge 執行緒上依名稱與參數個數呼叫 |
 | `webview.invoked` | guest → host | `req`、可省略的 `undefined`；body 是回傳值的 JSON | 字串、數字、布林原樣，其他為 `null`；`void` 或失敗時是 `undefined`。host 最多等 30 秒 |
-| `webview.download` | host → guest | `id`、`url`、`mime`、`length`、可省略的 `disposition` | web view 顯示不了，或伺服器標成附件的回應：交給 app 的 `DownloadListener` |
+| `webview.download` | host → guest | `id`、`url`、`mime`、`length`、可省略的 `disposition` | 任何框架裡 web view 顯示不了、或伺服器標成附件的回應，以及頁面以 `download` 屬性下載的連結（`disposition` 是 `attachment`，沒有 `mime`、`length` 是 -1）：交給 app 的 `DownloadListener` |
 | `webview.cookies.watch` | guest → host | `uid` | 之後送來這個 app 的所有 cookie，並在變動時再送 |
 | `webview.cookies` | host → guest | `uid`、`cookies`：`name`、`value`、`domain`（開頭有點表示含子網域）、`path`、`secure`、`httpOnly`、`expires`（毫秒，0 表示 session） | guest 保留一份，`CookieManager.getCookie` 同步讀它 |
 | `webview.cookie.set` | guest → host | `uid`、`url`、`value`（Set-Cookie 的值） | `CookieManager.setCookie` |
@@ -341,7 +341,7 @@ Android 的 WebView 由裝置的 web view 顯示（`docs/webview.md`）。WebVie
 | `webview.port.close` | guest → host | `id`、`port` | app 關掉自己那一端 |
 | `webview.port.message` | host → guest | `id`、`port`；body 是訊息 | 頁面在它那一端送的訊息，交給 app 那一端的 `WebMessageCallback`；非字串的資料轉成字串 |
 | `webview.console` | host → guest | `id`、`level`（`log`、`debug`、`warn`、`error`）、`source`、`line`；body 是訊息 | console 訊息與未捕捉的例外，只在 `console` 設定開啟時；每秒最多 200 則 |
-| `webview.httperror` | host → guest | `id`、`url`、`main`、`status`、`reason`、`mime`、`headers` | 框架的文件回應 400 以上（`onReceivedHttpError`）；WKWebView 看不到子資源的回應 |
+| `webview.httperror` | host → guest | `id`、`url`、`main`、`status`、`reason`、`mime`、`headers` | 框架的文件回應 400 以上（`onReceivedHttpError`）；WKWebView 看不到子資源的回應，`guest-` scheme 只回報主框架的文件 |
 | `webview.scroll` | host → guest | `id`、`x`、`y`、`cw`、`ch`、`w`、`h`、`zoom` | 捲動位置、內容與 view 的大小（point）與縮放，每秒最多約 30 次、有變才送；guest 換成 view 的像素設 `getScrollX/Y` 並呼叫 `onScrollChanged` |
 | `webview.scrollto` | guest → host | `id`、`x`、`y`（point） | app 捲動 WebView（`scrollTo`、`pageUp`／`pageDown`） |
 | `webview.auth` | host → guest | `id`、`req`、`host`、`realm` | 伺服器要帳密（`onReceivedHttpAuthRequest`）；host 最多等 60 秒 |
@@ -366,6 +366,43 @@ Android 的 WebView 由裝置的 web view 顯示（`docs/webview.md`）。WebVie
 觸控：web view 收下它範圍裡的每個觸控。從 WebView 最後回報的返回手勢區（`webview.edges`）開始的手指，host 另外從開始到結束複製一份給 guest 的觸控螢幕（web view 照樣收到），SystemUI 的返回手勢因此看得到它；WebView 收下這份複本（有 host 的 web view 時 `onTouchEvent` 一律回 true，`ACTION_DOWN` 時要求上層不要攔截），app 不拿它做事。返回成立時頁面已經跟著動了一點。
 
 host 重新連上時，guest 為每個還在的 WebView 再送一次 `webview.create`，provider 重送設定、JS 物件、文件開始腳本、listener 與返回手勢區並重新載入目前的網址，`WebViewRelay` 也重新要求 cookie。
+
+頁面開的視窗在 app 交出 WebView（`webview.window.adopt`）之前要的 `guest-` 網址，等它交出後由那個 WebView 回答；app 不顯示視窗時失敗。AndroidX 的 `CookieManagerCompat.getCookieInfo` 由 `WebViewRelay` 從它保留的 cookie 回答（`getcookieinfo`），每個是 `name=value; domain=…; path=…`，加上有的 `expires=`（GMT）、`secure`、`httponly`。
+
+#### 較新的訊息（`webview.api`）
+
+雙方的 `caps` 都有 `webview.api` 時才用。provider 以 `frame`（關於一個 WebView）與 `appframe`（關於整個 app）呼叫 `WebViewRelay`，relay 把訊息原樣轉給 host：類型以 `webview.` 開頭、不是 relay 自己產生的類型，`id` 由 relay 設成呼叫者自己的 WebView，`uid` 設成呼叫者的 uid，所以 app 只能替自己的 WebView 說話；`appframe` 帶 `wait` 時 relay 等 host 回同一個 `req` 的 `<類型>.reply`（最多 10 秒）再交給 app。host 送來而 relay 不認得、帶 `id` 的 `webview.*` 訊息，原樣交給那個 WebView 的 app（類型、header、body）。host 只接受被問的那個 WebView 的回答，每個問題一次；WebView 消失時它的問題以預設值作答（對話框視同沒有回答、檔案與權限拒絕）。只有一方有 `webview.api` 時照舊：host 自己回答頁面的問題，provider 的新呼叫得到 null，退回原本的做法。
+
+| `t` | 方向 | 欄位 | 意義 |
+|---|---|---|---|
+| `webview.options` | guest → host | `id`、可省略的 `zoom`、`textZoom`、`background`、`inspectable`、`muted`、`autoplay`、`files` | 沒送的欄位維持原值。`zoom`：使用者能不能雙指縮放（`supportZoom` 且 `builtInZoomControls`）；`textZoom`：百分比，host 套成頁面縮放（`pageZoom`）；`background`：頁面下的顏色（ARGB；不透明度不足時疊在白色上，web view 下面看不到 Android 的畫面）；`inspectable`：Safari 網頁檢閱器（`setWebContentsDebuggingEnabled`）；`muted`：頁面所有的 audio、video 元素靜音（AndroidX `MUTE_AUDIO`；Web Audio 不受影響）；`autoplay`：不需手勢就能播放（`setMediaPlaybackRequiresUserGesture(false)`，還沒有頁面時 host 重建 web view 才生效）；`files`：app 自己選檔（覆寫 `onShowFileChooser`） |
+| `webview.pause` | guest → host | `id`、`paused` | `onPause`／`onResume`：暫停頁面的媒體（`setAllMediaPlaybackSuspended`），正在擷取的相機、麥克風改為靜音，恢復時還原 |
+| `webview.timers` | guest → host | `id`、`paused` | `pauseTimers`／`resumeTimers`：同一個 app 的每個 web view 都如 `webview.pause`；JavaScript 的計時器照常 |
+| `webview.zoom` | guest → host | `id`、可省略的 `by`、`initial` | `by`：`zoomBy`、`zoomIn`（1.25）、`zoomOut`（0.8），縮放乘上它，限制在頁面的上下限內；`initial`：`setInitialScale`，之後每頁載入完成時的縮放（web view 的倍數，0 是頁面自己的） |
+| `webview.fling` | guest → host | `id`、`vx`、`vy`（point／秒） | `flingScroll`：以 UIScrollView 一般的減速捲到停下的位置 |
+| `webview.cache.clear` | guest → host | `id`、`disk` | `clearCache`：app 頁面的 HTTP 快取，`disk` 時連磁碟上的 |
+| `webview.history.clear` | guest → host | `id` | `clearHistory`：目前這頁成為上一頁清單的起點，`webview.state` 的 `history`、`back` 與返回（含頁面自己的 `history.back()`）都不再到它之前 |
+| `webview.go` | guest → host | `id`、`steps` | `goBackOrForward` 一次多步，只到清單裡起點之後的頁面 |
+| `webview.storage` | guest → host（`appframe`，`wait`） | `uid`、`req`、`op`（`origins`、`delete`、`deleteAll`）、可省略的 `origin` | `WebStorage`：WebKit 依網站（可註冊網域）記錄資料，`origins` 回答有資料的網站（`https://網站`），`delete` 刪掉 `origin` 所屬網站的資料；包含 localStorage、sessionStorage、IndexedDB、WebSQL、service worker、Cache API 與檔案系統，不含 cookie 與 HTTP 快取 |
+| `webview.storage.reply` | host → guest | `req`、`origins` | |
+| `webview.visited` | host → guest | `id`、`url`、`reload` | `doUpdateVisitedHistory`：主框架 commit 時，以及同一個文件裡網址的變更（`pushState`、`replaceState`、片段） |
+| `webview.visible` | host → guest | `id`、`url` | `onPageCommitVisible`：commit 之後頁面畫出一幀（最多等半秒） |
+| `webview.icon` | host → guest | `id`、`url`；body 是 PNG | `onReceivedIcon`、`getFavicon`：頁面最後一個 `icon` 連結，沒有時是網頁與 `guest-` 網址的 `/favicon.ico`；`guest-` 網址由頁面自己讀，其他由 host 從網路讀，最長邊 192；每次載入完成都送 |
+| `webview.touchicon` | host → guest | `id`、`url`、`precomposed` | `onReceivedTouchIconUrl`：頁面的 `apple-touch-icon`（`-precomposed`）連結 |
+| `webview.zoomed` | host → guest | `id`、`zoom`、`min`、`max` | 頁面的縮放（point／CSS pixel）與上下限，有變才送：`onScaleChanged`、`getScale`、`canZoomIn`／`canZoomOut` |
+| `webview.dialog` | host → guest | `id`、`req`、`kind`（`alert`、`confirm`、`prompt`）、`url`、`message`、`default` | 頁面的對話框，頁面一直等著：app 的 `onJsAlert`／`onJsConfirm`／`onJsPrompt` 回 true 並以 `JsResult` 回答，回 false 時由裝置顯示自己的對話框。JS interface 的同步呼叫不經過這裡；WKWebView 沒有 `onJsBeforeUnload` 的問題 |
+| `webview.dialog.answer` | guest → host | `id`、`req`、`handled`、`ok`、可省略的 `text` | |
+| `webview.files` | host → guest | `id`、`req`、`multiple`、`directory`、`accept`（MIME 或副檔名）、`capture` | 只對 `options` 的 `files` 是 true 的 web view（iOS 18.4 起的 open panel）：`onShowFileChooser`。app 選的 `content:`、`file:` 由 provider 讀出，以 `webview.file` 分段送給 host，host 存成暫存檔交給頁面，web view 銷毀時刪除；回 false 時頁面得不到檔案，如 Android。其他 web view 顯示裝置自己的檔案選擇 |
+| `webview.file` | guest → host | `id`、`req`、`index`、`name`、`mime`、`last`；body 是那個檔案的下一段（每段最多 256 KiB） | 檔名只取最後一段 |
+| `webview.files.answer` | guest → host | `id`、`req`、`handled`、`count` | 之前送完的檔案交給頁面；`handled` 為 false 或沒有檔案時頁面得不到檔案 |
+| `webview.permission` | host → guest | `id`、`req`、`origin`、`resources`（`video`、`audio`） | 頁面要相機或麥克風。裝置上 iDroid 的相機或麥克風選擇是「關」時 host 直接拒絕、不問任何人；app 覆寫 `onPermissionRequest` 時由它決定，允許的還要 app 自己有 `CAMERA`／`RECORD_AUDIO`，少一樣就是拒絕；沒覆寫時 app 有權限就由裝置詢問（`prompt`），否則拒絕。host 最多等 60 秒，沒回答就拒絕 |
+| `webview.permission.answer` | guest → host | `id`、`req`、`decision`（`grant`、`deny`、`prompt`） | |
+| `webview.geolocation` | host → guest | `id`、`req`、`origin` | 頁面要位置（iOS 27 起；之前裝置照舊自己詢問）：位置選擇是「關」時直接拒絕；app 沒有位置權限或 `setGeolocationEnabled(false)` 時拒絕；app 保留的決定（`GeolocationPermissions`，存在 app 自己的資料裡）直接回答；覆寫 `onGeolocationPermissionsShowPrompt` 的 app 回答（`retain` 時保留）；其他由裝置詢問。等待同上 |
+| `webview.geolocation.answer` | guest → host | `id`、`req`、`decision` | |
+| `webview.fullscreen` | host → guest | `id`、`shown` | 頁面的元素進入或離開全螢幕，WKWebView 自己蓋住整個裝置畫面顯示：`onShowCustomView` 得到一個黑色的佔位 view 與 `CustomViewCallback`，離開時 `onHideCustomView` |
+| `webview.fullscreen.exit` | guest → host | `id` | `onCustomViewHidden`：結束全螢幕 |
+| `webview.gone` | host → guest | `id`、`req` | 頁面的程序結束：覆寫 `onRenderProcessGone` 的 app 收到（`didCrash` 為 false，即系統結束的），回 false 時 app 的程序結束，如 Chromium；沒覆寫時 host 重新載入頁面 |
+| `webview.gone.answer` | guest → host | `id`、`req`、`reload` | host 最多等 5 秒，沒回答就重新載入 |
 
 ### 文字轉語音（`speech`，版本 1）
 

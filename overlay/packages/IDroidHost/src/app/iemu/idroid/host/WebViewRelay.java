@@ -18,11 +18,19 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Date;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -73,6 +81,28 @@ public final class WebViewRelay extends ContentProvider {
     static final int CLOSE = 22;
     /** A long press; the application says whether it took it ("longpressanswer"). */
     static final int LONG_PRESS = 23;
+    /** Any other report about a view, as the host sent it ("t", "header", "body"): host services `webview.api`. */
+    static final int FRAME = 24;
+
+    /** The capability of a host and a guest that pass the newer messages on as they are (`frame`, `appframe`). */
+    static final String API = "webview.api";
+    /**
+     * The types the relay makes itself from the calls above. A frame an application passes on is never one of
+     * them, and its `id` or `uid` is the relay's: it speaks only for the application's own views.
+     */
+    private static final Set<String> RESERVED = new HashSet<>(Arrays.asList(
+            "webview.create", "webview.destroy", "webview.load", "webview.post", "webview.html", "webview.navigate",
+            "webview.eval", "webview.settings", "webview.interfaces", "webview.invoked", "webview.decided",
+            "webview.response", "webview.data", "webview.end", "webview.script.add", "webview.script.remove",
+            "webview.listener.add", "webview.listener.remove", "webview.reply", "webview.frame.post",
+            "webview.port.post", "webview.port.close", "webview.scrollto", "webview.edges", "webview.auth.answer",
+            "webview.ssl.answer", "webview.ssl.clear", "webview.find", "webview.find.next", "webview.find.clear",
+            "webview.print", "webview.window.adopt", "webview.window.decline", "webview.longpress.answer",
+            "webview.cookies.watch", "webview.cookie.set", "webview.cookies.remove"));
+    /** The largest body of a passed frame that is queued for the host without waiting. */
+    private static final int FRAME_QUEUED = 64 * 1024;
+    /** How long an application's question to the host (`appframe` with `wait`) waits for the answer. */
+    private static final long APP_FRAME_TIMEOUT_MS = 10000;
 
     /** Region ids of WebViews, above those test applications use. */
     private static final AtomicInteger sNextId = new AtomicInteger(0x10000);
@@ -134,6 +164,7 @@ public final class WebViewRelay extends ContentProvider {
             switch (method) {
                 case "available":
                     out.putBoolean("available", link.offers("webview"));
+                    out.putBoolean("api", link.offers(API));
                     return out;
                 case "create": {
                     Messenger messenger = in.getParcelable("messenger", Messenger.class);
@@ -152,6 +183,22 @@ public final class WebViewRelay extends ContentProvider {
                 case "hascookies":
                     out.putBoolean("has", cookies(link, uid).length() > 0);
                     return out;
+                case "getcookieinfo":
+                    out.putStringArrayList("info", cookieInfo(cookies(link, uid), in.getString("url", "")));
+                    return out;
+                case "appframe": {
+                    // A message of the application as a whole (its data store): the host answers a question
+                    // with the same type and ".reply".
+                    JSONObject header = passable(link, in);
+                    if (header == null) return null;
+                    header.put("uid", uid);
+                    byte[] body = in.getByteArray("body");
+                    if (!in.getBoolean("wait")) return link.send(header, body) ? out : null;
+                    Frame reply = link.request(header, body, APP_FRAME_TIMEOUT_MS);
+                    out.putString("header", reply.header.toString());
+                    out.putByteArray("body", reply.body);
+                    return out;
+                }
                 case "setcookie":
                     if (!link.send(Frame.header("webview.cookie.set").put("uid", uid)
                             .put("url", in.getString("url", "")).put("value", in.getString("value", "")), null)) {
@@ -364,14 +411,40 @@ public final class WebViewRelay extends ContentProvider {
                             .put("handled", in.getBoolean("handled")), null);
                     break;
                 }
+                case "frame": {
+                    // A message about the view: the host checks each answer against the view it asked.
+                    JSONObject header = passable(link, in);
+                    if (header == null) return null;
+                    header.put("id", id);
+                    // A large part (a chosen file's) waits until it is written, so the queue holds few.
+                    byte[] body = in.getByteArray("body");
+                    boolean sent = body != null && body.length > FRAME_QUEUED ? link.sendAndWait(header, body)
+                            : link.send(header, body);
+                    if (!sent) return null;
+                    break;
+                }
                 default:
                     return null;
             }
-        } catch (JSONException | RemoteException | RuntimeException e) {
+        } catch (JSONException | IOException | RemoteException | RuntimeException e) {
             Log.w(HostLink.TAG, "webview " + method + ": " + e);
             return null;
         }
         return out;
+    }
+
+    /**
+     * The header of a message an application passes on (`frame`, `appframe`), without the `id` and `uid` the
+     * relay sets; null when the host does not take such messages or the type is not one the application may send.
+     */
+    private static JSONObject passable(HostLink link, Bundle in) throws JSONException {
+        String type = in.getString("t", "");
+        if (!link.offers(API) || !type.startsWith("webview.") || RESERVED.contains(type)) return null;
+        String given = in.getString("header");
+        JSONObject header = given == null ? new JSONObject() : new JSONObject(given);
+        header.remove("id");
+        header.remove("uid");
+        return header.put("t", type);
     }
 
     /** A string array of a call as JSON. */
@@ -628,7 +701,14 @@ public final class WebViewRelay extends ContentProvider {
                 data.putBoolean("redirect", header.optBoolean("redirect"));
                 break;
             default:
-                return;
+                // The newer reports (`webview.api`) about a view go to its application as they are.
+                if (!header.has("id")) return;
+                what = FRAME;
+                id = header.optInt("id", -1);
+                data.putString("t", frame.type());
+                data.putString("header", header.toString());
+                data.putByteArray("body", frame.body);
+                break;
         }
         View view = sViews.get(id);
         if (view == null) {
@@ -684,14 +764,42 @@ public final class WebViewRelay extends ContentProvider {
 
     /** The Cookie header a request for `url` carries, as CookieManager.getCookie answers; null for none. */
     static String cookieHeader(JSONArray cookies, String url) {
+        List<String> pairs = new ArrayList<>();
+        for (JSONObject cookie : matching(cookies, url)) pairs.add(cookie.optString("name") + "=" + cookie.optString("value"));
+        return pairs.isEmpty() ? null : String.join("; ", pairs);
+    }
+
+    /**
+     * The cookies a request for `url` carries, each with its attributes, as AndroidX WebKit's
+     * CookieManagerCompat.getCookieInfo answers: "name=value; domain=…; path=…; expires=…; secure; httponly".
+     */
+    static ArrayList<String> cookieInfo(JSONArray cookies, String url) {
+        SimpleDateFormat date = new SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US);
+        date.setTimeZone(TimeZone.getTimeZone("GMT"));
+        ArrayList<String> info = new ArrayList<>();
+        for (JSONObject cookie : matching(cookies, url)) {
+            StringBuilder line = new StringBuilder(cookie.optString("name")).append('=').append(cookie.optString("value"))
+                    .append("; domain=").append(cookie.optString("domain")).append("; path=")
+                    .append(cookie.optString("path", "/"));
+            long expires = cookie.optLong("expires");
+            if (expires > 0) line.append("; expires=").append(date.format(new Date(expires)));
+            if (cookie.optBoolean("secure")) line.append("; secure");
+            if (cookie.optBoolean("httpOnly")) line.append("; httponly");
+            info.add(line.toString());
+        }
+        return info;
+    }
+
+    /** The cookies of `cookies` that a request for `url` carries. */
+    private static List<JSONObject> matching(JSONArray cookies, String url) {
+        List<JSONObject> matched = new ArrayList<>();
         Uri target = Uri.parse(url);
         String host = target.getHost();
-        if (host == null) return null;
+        if (host == null) return matched;
         host = host.toLowerCase(java.util.Locale.ROOT);
         String path = target.getPath() == null || target.getPath().isEmpty() ? "/" : target.getPath();
         boolean secure = "https".equalsIgnoreCase(target.getScheme()) || "wss".equalsIgnoreCase(target.getScheme());
         long now = System.currentTimeMillis();
-        List<String> pairs = new ArrayList<>();
         for (int i = 0; i < cookies.length(); i++) {
             JSONObject cookie = cookies.optJSONObject(i);
             if (cookie == null) continue;
@@ -705,9 +813,9 @@ public final class WebViewRelay extends ContentProvider {
             long expires = cookie.optLong("expires");
             if (!domainMatches || !pathMatches || (cookie.optBoolean("secure") && !secure)
                     || (expires > 0 && expires <= now)) continue;
-            pairs.add(cookie.optString("name") + "=" + cookie.optString("value"));
+            matched.add(cookie);
         }
-        return pairs.isEmpty() ? null : String.join("; ", pairs);
+        return matched;
     }
 
     /** A new host has none of the views: each application makes its view again. */
