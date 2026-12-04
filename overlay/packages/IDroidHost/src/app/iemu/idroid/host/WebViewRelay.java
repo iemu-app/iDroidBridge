@@ -73,6 +73,8 @@ public final class WebViewRelay extends ContentProvider {
     static final int CLOSE = 22;
     /** A long press; the application says whether it took it ("longpressanswer"). */
     static final int LONG_PRESS = 23;
+    /** The page loads a URL through the device's proxy (onLoadResource). */
+    static final int RESOURCE = 24;
 
     /** Region ids of WebViews, above those test applications use. */
     private static final AtomicInteger sNextId = new AtomicInteger(0x10000);
@@ -299,6 +301,14 @@ public final class WebViewRelay extends ContentProvider {
                 case "scrollto":
                     link.send(Frame.header("webview.scrollto").put("id", id).put("x", in.getDouble("x"))
                             .put("y", in.getDouble("y")), null);
+                    break;
+                case "intercept":
+                    // Whether the client answers requests: the device's proxy then asks it about each.
+                    if (!link.offers("webview.proxy")) return null;
+                    link.send(Frame.header("webview.intercept").put("id", id)
+                            .put("requests", in.getBoolean("requests"))
+                            .put("resources", in.getBoolean("resources")), null);
+                    out.putBoolean("proxy", true);
                     break;
                 case "edges":
                     if (!link.offers("webview.edges")) return null;
@@ -626,6 +636,11 @@ public final class WebViewRelay extends ContentProvider {
                 data.putString("url", header.optString("url"));
                 data.putBoolean("gesture", header.optBoolean("gesture"));
                 data.putBoolean("redirect", header.optBoolean("redirect"));
+                break;
+            case "webview.resource":
+                what = RESOURCE;
+                id = header.optInt("id", -1);
+                data.putString("url", header.optString("url"));
                 break;
             default:
                 return;

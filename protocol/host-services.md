@@ -367,6 +367,18 @@ Android 的 WebView 由裝置的 web view 顯示（`docs/webview.md`）。WebVie
 
 host 重新連上時，guest 為每個還在的 WebView 再送一次 `webview.create`，provider 重送設定、JS 物件、文件開始腳本、listener 與返回手勢區並重新載入目前的網址，`WebViewRelay` 也重新要求 cookie。
 
+#### 本機代理（`webview.proxy`）
+
+雙方的 `caps` 都有 `webview.proxy` 時，client 覆寫了 `shouldInterceptRequest` 的 app，它的 web view 經 host 的本機代理載入，每個 http(s) 請求都問 app（`docs/webview.md`）。
+
+| `t` | 方向 | 欄位 | 意義 |
+|---|---|---|---|
+| `webview.intercept` | guest → host | `id`、`requests`、`resources` | WebView 的 client 有沒有覆寫 `shouldInterceptRequest`（`requests`）與 `onLoadResource`（`resources`）；app 換 client 而有變時送，host 重新連上時再送。`requests` 為 true 時，host 在處理下一則訊息之前讓這個 app（`uid`）的 data store 改經代理，直到 guest 離開 |
+| `webview.request` | host → guest | 同上表；`url` 是 http: 或 https: 網址本身 | 經代理的請求：guest 只問 app 的 `shouldInterceptRequest`（`main` 表示主框架的文件，`headers` 不含 `Cookie`），以 `webview.response`、`webview.data`、`webview.end` 回答；沒有 `webview.response` 的 `webview.end` 表示 app 沒有回答，由 host 上網抓。host 等 30 秒，沒有回答就上網抓並送 `webview.cancel` |
+| `webview.resource` | host → guest | `id`、`url` | 頁面經代理載入 `url`（`onLoadResource`），只給 `resources` 為 true 的 WebView |
+
+代理連伺服器時 iOS 不信任的憑證也以 `webview.ssl` 問 app（`url` 是請求的網址），放行的照樣記到 `webview.ssl.clear` 為止。provider 對 `WebViewRelay` 的 `intercept` 呼叫：host 有 `webview.proxy` 時 relay 送出 `webview.intercept` 並回答 `proxy: true`，provider 之後的 `loadUrl` 直接載入 http(s) 網址；沒有時回答 null，provider 照舊改用 `guest-https:`。
+
 ### 文字轉語音（`speech`，版本 1）
 
 `app.iemu.idroid.host` 的 `HostSpeech`（`TextToSpeechService`）是 Android 唯一的文字轉語音引擎，語音與合成都是裝置的 `AVSpeechSynthesizer`。音訊以 PCM 交給 Android 的 `SynthesisCallback`，所以 `speak()` 經 Android 自己的音訊播放，`synthesizeToFile()` 也寫得出檔案。
