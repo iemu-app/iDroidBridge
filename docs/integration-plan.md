@@ -26,7 +26,7 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 | 效能 | host 層級 AoT：系統映像裡的熱門原生程式碼（libc、libart、libhwui、Mesa、boot oat 等）在 Mac 上預先改寫成 iOS 原生碼，簽進 app。自 r51 起用上游 Andarium 1.1 的改寫器（Python 直接改寫 A64，單元翻譯器已移除，見 `aot.md` 的「路線決定」） |
 | 精簡（2026-12-05 決定） | 開機後常駐不退的系統 app（Settings、PermissionController、photopicker、statementservice、KeyChain、SimpleDeviceConfig）開機時不叫起、用完收掉、iDroid 進背景前收掉；拿掉音訊 APEX 裡的 sound eraser 效果（45 MB）；拿掉 gpuservice；拿掉 RenderScript 的執行期編譯器（libLLVM_android、libbcc、bcc、ld.mc，內建效果照常）與用不到的 gfxstream GLES 編碼器；AdServices 與電話相關的開機映像只編譯開機用到的方法。開發工具（vim、bash、simpleperf 等）與 storaged 保留 |
 | 主機服務（2026-12-05 加入） | 網路 shim（原排 1.0.1，見 `host-offload.md`）；拼字檢查交給 iOS 的 UITextChecker |
-| 無障礙（2026-12-05 決定） | VoiceOver 橋接：IDroidHost 的無障礙服務把 Android 的無障礙樹交給 host，VoiceOver（以及語音控制、切換控制、全面鍵盤操作）直接讀寫 Android；映像拿掉 TalkBack |
+| 無障礙（2026-12-05 決定） | VoiceOver 橋接（TalkBack 在同一版拿掉）：IDroidHost 的無障礙服務把 Android 的無障礙樹交給 host，VoiceOver（以及語音控制、切換控制、全面鍵盤操作）直接讀寫 Android；映像拿掉 TalkBack |
 | 驗證 | app 寫入自己的 `Android/data`、`Android/obb`（✅ Simulator：r34，`/sdcard` 與 `/data` 都是 darwinfs，檔案出現在「檔案」app，擁有者與 SELinux 標籤以 xattr 保存）；實機測試 |
 
 不做：
@@ -35,6 +35,12 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 
 1.0.1（設計見 `host-offload.md`）：
 - 推播由 iOS 端維持 FCM 連線，`app.iemu.idroid.host` 把訊息送給 app；microG 只在 app 註冊推播時啟動。
+- 下載：DownloadProvider 留在 guest，傳輸交給 URLSession 背景下載；鬧鐘：`setAlarmClock` 交給 AlarmKit。
+- 選檔案：host 原生的選擇畫面直接讀 /sdcard，guest 回傳授權，拿掉 DocumentsUI。
+- 軟體編解碼（VP8／VP9／AV1／Opus／FLAC 等）改在 host 執行，拿掉 `media.swcodec`。
+- 列印交給 AirPrint；聯絡人與行事曆以唯讀帳號接 iOS；文字辨識交給 NSDataDetector 與 NaturalLanguage；語音辨識交給 SpeechAnalyzer。
+- 原始碼重編（路線 B）：Mesa（仍走 virtio）、libhwui、SurfaceFlinger 一組。
+- 查證 statsd 能否停用。
 
 1.1：
 - 自有 kernel 取代 UML，App Store 上架。
