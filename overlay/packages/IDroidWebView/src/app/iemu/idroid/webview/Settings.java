@@ -3,11 +3,14 @@ package app.iemu.idroid.webview;
 
 /**
  * A WebView's settings. JavaScript, the user agent and whether pages open
- * windows reach the device's web view; the others keep what the application
- * set, which it reads back.
+ * windows reach the device's web view (`webview.settings`), as do zooming,
+ * text zoom and media playback without a gesture (`webview.options`); the
+ * others keep what the application set, which it reads back.
  */
 final class Settings extends BaseSettings {
     private final Runnable mChanged;
+    private final Runnable mOptionsChanged;
+    private boolean mGeolocation = true;
     private boolean mJavaScript;
     private String mUserAgent;
     private boolean mDomStorage;
@@ -46,9 +49,28 @@ final class Settings extends BaseSettings {
     private ZoomDensity mDefaultZoom = ZoomDensity.MEDIUM;
     private PluginState mPluginState = PluginState.OFF;
 
-    /** `changed` runs when a setting the device's web view takes changes. */
-    Settings(Runnable changed) {
+    /**
+     * `changed` runs when a setting of `webview.settings` changes, and
+     * `optionsChanged` when one of `webview.options` does.
+     */
+    Settings(Runnable changed, Runnable optionsChanged) {
         mChanged = changed;
+        mOptionsChanged = optionsChanged;
+    }
+
+    /** Whether pages may ask for the position (setGeolocationEnabled, which has no getter). */
+    boolean geolocation() {
+        return mGeolocation;
+    }
+
+    /** Whether the person may pinch the page: Android zooms only with both settings on. */
+    boolean pinchZoom() {
+        return mSupportZoom && mBuiltInZoom;
+    }
+
+    @Override
+    public void setGeolocationEnabled(boolean flag) {
+        mGeolocation = flag;
     }
 
     boolean javaScript() {
@@ -101,9 +123,17 @@ final class Settings extends BaseSettings {
     @Override public boolean getLoadWithOverviewMode() { return mLoadWithOverview; }
     @Override public void setUseWideViewPort(boolean use) { mWideViewport = use; }
     @Override public boolean getUseWideViewPort() { return mWideViewport; }
-    @Override public void setSupportZoom(boolean support) { mSupportZoom = support; }
+    @Override public void setSupportZoom(boolean support) {
+        if (mSupportZoom == support) return;
+        mSupportZoom = support;
+        mOptionsChanged.run();
+    }
     @Override public boolean supportZoom() { return mSupportZoom; }
-    @Override public void setBuiltInZoomControls(boolean enabled) { mBuiltInZoom = enabled; }
+    @Override public void setBuiltInZoomControls(boolean enabled) {
+        if (mBuiltInZoom == enabled) return;
+        mBuiltInZoom = enabled;
+        mOptionsChanged.run();
+    }
     @Override public boolean getBuiltInZoomControls() { return mBuiltInZoom; }
     @Override public void setDisplayZoomControls(boolean enabled) { mDisplayZoomControls = enabled; }
     @Override public boolean getDisplayZoomControls() { return mDisplayZoomControls; }
@@ -117,7 +147,11 @@ final class Settings extends BaseSettings {
     @Override public boolean getBlockNetworkImage() { return mBlockNetworkImage; }
     @Override public void setBlockNetworkLoads(boolean flag) { mBlockNetworkLoads = flag; }
     @Override public boolean getBlockNetworkLoads() { return mBlockNetworkLoads; }
-    @Override public void setMediaPlaybackRequiresUserGesture(boolean require) { mMediaGesture = require; }
+    @Override public void setMediaPlaybackRequiresUserGesture(boolean require) {
+        if (mMediaGesture == require) return;
+        mMediaGesture = require;
+        mOptionsChanged.run();
+    }
     @Override public boolean getMediaPlaybackRequiresUserGesture() { return mMediaGesture; }
     @Override public void setSupportMultipleWindows(boolean support) {
         if (mMultipleWindows == support) return;
@@ -133,7 +167,11 @@ final class Settings extends BaseSettings {
     @Override public boolean getJavaScriptCanOpenWindowsAutomatically() { return mJavaScriptOpensWindows; }
     @Override public void setSaveFormData(boolean save) { mSaveForm = save; }
     @Override public boolean getSaveFormData() { return mSaveForm; }
-    @Override public void setTextZoom(int textZoom) { mTextZoom = textZoom; }
+    @Override public void setTextZoom(int textZoom) {
+        if (mTextZoom == textZoom) return;
+        mTextZoom = textZoom;
+        mOptionsChanged.run();
+    }
     @Override public int getTextZoom() { return mTextZoom; }
     @Override public void setCacheMode(int mode) { mCacheMode = mode; }
     @Override public int getCacheMode() { return mCacheMode; }

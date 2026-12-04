@@ -23,7 +23,14 @@ import java.util.WeakHashMap;
  * it. Every other boundary method answers nothing (null, false or zero).
  */
 public final class Compat {
-    /** The features of org.chromium.support_lib_boundary.util.Features this provider implements. */
+    /**
+     * The features of org.chromium.support_lib_boundary.util.Features this
+     * provider implements. Those the framework's WebView API covers (message
+     * ports and channels, errors, clients, service workers, the visual state
+     * callback, redirects) AndroidX takes from the framework; the others come
+     * through the boundary. PROXY_OVERRIDE is not one: proxies are not this
+     * part's.
+     */
     private static final String[] FEATURES = {
         "ALGORITHMIC_DARKENING",
         "FORCE_DARK",
@@ -34,6 +41,29 @@ public final class Compat {
         "SUPPRESS_ERROR_PAGE",
         "DOCUMENT_START_SCRIPT:1",
         "WEB_MESSAGE_LISTENER",
+        "VISUAL_STATE_CALLBACK",
+        "RECEIVE_WEB_RESOURCE_ERROR",
+        "RECEIVE_HTTP_ERROR",
+        "WEB_RESOURCE_ERROR_GET_DESCRIPTION",
+        "WEB_RESOURCE_ERROR_GET_CODE",
+        "WEB_MESSAGE_PORT_POST_MESSAGE",
+        "WEB_MESSAGE_PORT_CLOSE",
+        "WEB_MESSAGE_PORT_SET_MESSAGE_CALLBACK",
+        "CREATE_WEB_MESSAGE_CHANNEL",
+        "POST_WEB_MESSAGE",
+        "WEB_MESSAGE_CALLBACK_ON_MESSAGE",
+        "GET_WEB_VIEW_CLIENT",
+        "GET_WEB_CHROME_CLIENT",
+        "SERVICE_WORKER_BASIC_USAGE",
+        "SERVICE_WORKER_CACHE_MODE",
+        "SERVICE_WORKER_CONTENT_ACCESS",
+        "SERVICE_WORKER_FILE_ACCESS",
+        "SERVICE_WORKER_BLOCK_NETWORK_LOADS",
+        "SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST",
+        "GET_COOKIE_INFO",
+        "MUTE_AUDIO",
+        "SHOULD_OVERRIDE_WITH_REDIRECTS",
+        "WEB_RESOURCE_REQUEST_IS_REDIRECT",
     };
 
     private Compat() {}
@@ -88,9 +118,24 @@ public final class Compat {
                     && args[0] instanceof WebSettings) {
                 return settings((WebSettings) args[0]);
             }
+            if (name.equals("convertCookieManager") && args != null && args.length == 1
+                    && args[0] instanceof Cookies) {
+                return cookies((Cookies) args[0]);
+            }
             return null;
         }
     };
+
+    /** The cookie manager's side of the boundary (WebViewCookieManagerBoundaryInterface): GET_COOKIE_INFO. */
+    private static InvocationHandler cookies(Cookies cookies) {
+        return new Handler(false) {
+            @Override
+            Object call(String name, Object[] args) {
+                if (name.equals("getCookieInfo")) return cookies.info((String) args[0]);
+                return null;
+            }
+        };
+    }
 
     private static final Map<WebSettings, InvocationHandler> SETTINGS =
             Collections.synchronizedMap(new WeakHashMap<WebSettings, InvocationHandler>());

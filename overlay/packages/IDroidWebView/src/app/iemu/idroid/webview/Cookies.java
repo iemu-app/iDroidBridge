@@ -88,6 +88,15 @@ final class Cookies extends BaseCookieManager {
         remove(false, callback);
     }
 
+    /** Each cookie a request for `url` carries, with its attributes (AndroidX getCookieInfo). */
+    java.util.List<String> info(String url) {
+        Bundle extras = new Bundle();
+        extras.putString("url", url == null ? "" : url);
+        Bundle answer = call("getcookieinfo", extras);
+        java.util.List<String> info = answer == null ? null : answer.getStringArrayList("info");
+        return info == null ? new java.util.ArrayList<>() : info;
+    }
+
     @Override
     public boolean hasCookies() {
         Bundle answer = call("hascookies", new Bundle());

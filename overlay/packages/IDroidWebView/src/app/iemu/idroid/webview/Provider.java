@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 package app.iemu.idroid.webview;
 
+import android.Manifest;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Picture;
 import android.graphics.Rect;
@@ -21,6 +25,7 @@ import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
+import android.os.Process;
 import android.print.PrintDocumentAdapter;
 import android.util.Base64;
 import android.util.Log;
@@ -41,7 +46,11 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.webkit.ConsoleMessage;
 import android.webkit.DownloadListener;
+import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
+import android.webkit.JsPromptResult;
+import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebBackForwardList;
 import android.webkit.WebChromeClient;
@@ -69,12 +78,14 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
 
@@ -100,7 +111,7 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     private final Context mContext;
     private final Handler mMain = new Handler(Looper.getMainLooper());
     private final Messenger mMessenger = new Messenger(new Handler(Looper.getMainLooper(), this::onHost));
-    private final Settings mSettings = new Settings(this::sendSettings);
+    private final Settings mSettings = new Settings(this::sendSettings, this::sendOptions);
     private final SparseArray<ValueCallback<String>> mResults = new SparseArray<>();
     private int mNextRequest = 1;
     /** The host's view, -1 without one. */
@@ -158,6 +169,29 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     private List<String> mHistoryTitles = new ArrayList<>();
     private int mHistoryIndex = -1;
 
+    // What the newer messages (`webview.api`) carry.
+    /** Every WebView of the process, for what applies to all of them: debugging and timers. */
+    private static final Set<Provider> sLive = Collections.newSetFromMap(new WeakHashMap<>());
+    private static boolean sDebugging;
+    private static boolean sTimersPaused;
+    private boolean mPaused;
+    private boolean mMuted;
+    private int mBackground = Color.WHITE;
+    private boolean mBackgroundSet;
+    /** The options last sent, so that a repeat sends nothing. */
+    private String mOptionsSent;
+    private Bitmap mFavicon;
+    private String mTouchIcon;
+    /** The page's zoom (device points per CSS pixel) and its limits, as last reported; 0 before a report. */
+    private double mZoom;
+    private double mZoomMin;
+    private double mZoomMax;
+    /** setInitialScale's percentage, 0 for the page's own; sent once the view's scale is known. */
+    private int mInitialScale;
+    private boolean mInitialScaleSent;
+    /** What onShowCustomView gave the application while the page is in fullscreen. */
+    private View mCustomView;
+
     Provider(WebView webView, WebView.PrivateAccess privateAccess) {
         mWebView = webView;
         mPrivate = privateAccess;
@@ -166,9 +200,24 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
         mBackBands = new BackBands(webView, this::call);
     }
 
-    /** The WebView's side of AndroidX WebKit's boundary (Compat). */
+    /** The WebView's side of AndroidX WebKit's boundary (Compat): muting here, the rest in Injection. */
     synchronized InvocationHandler compat() {
-        if (mCompat == null) mCompat = mInjection.boundary();
+        if (mCompat != null) return mCompat;
+        Compat.Handler injected = (Compat.Handler) mInjection.boundary();
+        mCompat = new Compat.Handler(false) {
+            @Override
+            Object call(String name, Object[] args) throws Exception {
+                switch (name) {
+                    case "setAudioMuted":
+                        setMuted((Boolean) args[0]);
+                        return null;
+                    case "isAudioMuted":
+                        return mMuted;
+                    default:
+                        return injected.call(name, args);
+                }
+            }
+        };
         return mCompat;
     }
 
@@ -182,12 +231,17 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
         extras.putParcelable("messenger", mMessenger);
         Bundle made = Host.call(mContext, "create", extras);
         if (javaScriptInterfaces != null) mInterfaces.putAll(javaScriptInterfaces);
+        synchronized (sLive) {
+            sLive.add(this);
+        }
         if (made == null) {
             Log.w(Host.TAG, "no host for a WebView: it shows nothing");
         } else {
             mId = made.getInt("id", -1);
             sendSettings();
             sendInterfaces();
+            sendOptions();
+            if (sTimersPaused) sendFrame("webview.timers", Host.fields("paused", true));
         }
         mSurface = new SurfaceView(mContext);
         mSurface.getHolder().addCallback(new SurfaceHolder.Callback() {
@@ -208,6 +262,53 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
 
     private void call(String method, Bundle extras) {
         if (mId >= 0) Host.call(mContext, method, mId, extras);
+    }
+
+    /** A newer message about the view (`webview.api`); false without a host and relay that take it. */
+    private boolean sendFrame(String type, JSONObject header) {
+        return sendFrame(type, header, null);
+    }
+
+    private boolean sendFrame(String type, JSONObject header, byte[] body) {
+        int id = mId;
+        return id >= 0 && Host.frame(mContext, id, type, header, body);
+    }
+
+    /**
+     * What the device's view takes beyond `webview.settings`: pinch zoom,
+     * text zoom, the background, Safari's Web Inspector, muting, playback
+     * without a gesture, and whether the application chooses files itself.
+     */
+    private void sendOptions() {
+        JSONObject options = Host.fields("zoom", mSettings.pinchZoom(), "textZoom", mSettings.getTextZoom(),
+                "inspectable", sDebugging, "muted", mMuted,
+                "autoplay", !mSettings.getMediaPlaybackRequiresUserGesture(),
+                "files", Prompts.overrides(mChrome, WebChromeClient.class, "onShowFileChooser", WebView.class,
+                        ValueCallback.class, WebChromeClient.FileChooserParams.class));
+        try {
+            if (mBackgroundSet) options.put("background", mBackground);
+        } catch (JSONException e) {
+            return;
+        }
+        String text = options.toString();
+        if (text.equals(mOptionsSent)) return;
+        if (sendFrame("webview.options", options)) mOptionsSent = text;
+    }
+
+    /** WebView.setWebContentsDebuggingEnabled: every WebView of the process can be inspected, or none. */
+    static void setDebugging(boolean enable) {
+        List<Provider> live;
+        synchronized (sLive) {
+            sDebugging = enable;
+            live = new ArrayList<>(sLive);
+        }
+        for (Provider provider : live) provider.mMain.post(provider::sendOptions);
+    }
+
+    /** The muting of AndroidX WebViewCompat.setAudioMuted. */
+    void setMuted(boolean muted) {
+        mMuted = muted;
+        sendOptions();
     }
 
     private void sendSettings() {
@@ -287,6 +388,9 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
 
     @Override
     public void destroy() {
+        synchronized (sLive) {
+            sLive.remove(this);
+        }
         call("destroy", new Bundle());
         mId = -1;
         mClient = null;
@@ -487,15 +591,20 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
         navigate("forward");
     }
 
+    /** By the last reported back-forward list, which starts at clearHistory's floor. */
     @Override
     public boolean canGoBackOrForward(int steps) {
-        return steps == 0 || (steps == -1 && mCanGoBack) || (steps == 1 && mCanGoForward);
+        if (steps == 0) return true;
+        if (mHistoryIndex < 0) return (steps == -1 && mCanGoBack) || (steps == 1 && mCanGoForward);
+        int target = mHistoryIndex + steps;
+        return target >= 0 && target < mHistoryUrls.size();
     }
 
     @Override
     public void goBackOrForward(int steps) {
-        if (steps < 0) goBack();
-        else if (steps > 0) goForward();
+        if (steps == -1) goBack();
+        else if (steps == 1) goForward();
+        else if (steps != 0 && canGoBackOrForward(steps)) sendFrame("webview.go", Host.fields("steps", steps));
     }
 
     @Override
@@ -572,8 +681,10 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
         mWebView.invalidate();
     }
 
+    /** The view's pixels per CSS pixel: the page's zoom on the device's points; the density before a report. */
     @Override
     public float getScale() {
+        if (mZoom > 0 && mScroll != null) return (float) (mZoom * pixelsPerPoint());
         return mContext.getResources().getDisplayMetrics().density;
     }
 
@@ -592,6 +703,7 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
         boolean console = readsConsole(mChrome);
         mChrome = client;
         if (readsConsole(client) != console) sendSettings();
+        sendOptions();
     }
 
     @Override
@@ -762,8 +874,12 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     @Override public int getVisibleTitleHeight() { return 0; }
     @Override public void setCertificate(SslCertificate certificate) {}
     @Override public void savePassword(String host, String username, String password) {}
-    @Override public void setHttpAuthUsernamePassword(String host, String realm, String username, String password) {}
-    @Override public String[] getHttpAuthUsernamePassword(String host, String realm) { return null; }
+    @Override public void setHttpAuthUsernamePassword(String host, String realm, String username, String password) {
+        Database.get(mContext).setHttpAuthUsernamePassword(host, realm, username, password);
+    }
+    @Override public String[] getHttpAuthUsernamePassword(String host, String realm) {
+        return Database.get(mContext).getHttpAuthUsernamePassword(host, realm);
+    }
     @Override public void setNetworkAvailable(boolean networkUp) {}
     private static final String SAVED_URL = "app.iemu.idroid.webview.url";
     private static final String SAVED_PAGE = "app.iemu.idroid.webview.page";
@@ -816,19 +932,9 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     }
     @Override public boolean isPrivateBrowsingEnabled() { return false; }
     @Override public void clearView() {}
-    @Override public void setInitialScale(int scaleInPercent) {}
     @Override public void invokeZoomPicker() {}
-    @Override public Bitmap getFavicon() { return null; }
-    @Override public String getTouchIconUrl() { return null; }
-    @Override public void pauseTimers() {}
-    @Override public void resumeTimers() {}
-    @Override public void onPause() {}
-    @Override public void onResume() {}
-    @Override public boolean isPaused() { return false; }
     @Override public void freeMemory() {}
-    @Override public void clearCache(boolean includeDiskFiles) {}
     @Override public void clearFormData() {}
-    @Override public void clearHistory() {}
     @Override public boolean showFindDialog(String text, boolean showIme) { return false; }
     @Override public WebViewRenderProcess getWebViewRenderProcess() { return null; }
     @Override public void setWebViewRenderProcessClient(Executor executor, WebViewRenderProcessClient client) {}
@@ -844,19 +950,364 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
         if (mInterfaces.remove(interfaceName) != null) sendInterfaces();
     }
     @Override public void setMapTrackballToArrowKeys(boolean setMap) {}
-    @Override public void flingScroll(int vx, int vy) {}
     @Override public View getZoomControls() { return null; }
-    @Override public boolean canZoomIn() { return false; }
-    @Override public boolean canZoomOut() { return false; }
-    @Override public boolean zoomBy(float zoomFactor) { return false; }
-    @Override public boolean zoomIn() { return false; }
-    @Override public boolean zoomOut() { return false; }
     @Override public void dumpViewHierarchyWithProperties(BufferedWriter out, int level) {}
     @Override public View findHierarchyView(String className, int hashCode) { return null; }
     @Override public void setRendererPriorityPolicy(int rendererRequestedPriority, boolean waivedWhenNotVisible) {}
     @Override public int getRendererRequestedPriority() { return WebView.RENDERER_PRIORITY_IMPORTANT; }
     @Override public boolean getRendererPriorityWaivedWhenNotVisible() { return false; }
     @Override public void notifyFindDialogDismissed() {}
+
+    // ---- What the device's web view does for the newer messages (`webview.api`) ----
+
+    /** As in Chromium, for the page's zoom on top of the scale (in percent of the density) its viewport gives. */
+    @Override
+    public void setInitialScale(int scaleInPercent) {
+        mInitialScale = Math.max(0, scaleInPercent);
+        mInitialScaleSent = false;
+        sendInitialScale();
+    }
+
+    /** The initial scale in the device's zoom, once the view's pixels per point are known. */
+    private void sendInitialScale() {
+        if (mInitialScaleSent || mScroll == null) return;
+        double density = mContext.getResources().getDisplayMetrics().density;
+        double zoom = mInitialScale == 0 ? 0 : mInitialScale / 100.0 * density / pixelsPerPoint();
+        mInitialScaleSent = sendFrame("webview.zoom", Host.fields("initial", zoom));
+    }
+
+    @Override public Bitmap getFavicon() { return mFavicon; }
+    @Override public String getTouchIconUrl() { return mTouchIcon; }
+
+    /** Android pauses the JavaScript timers of every WebView; the device suspends their media. */
+    @Override
+    public void pauseTimers() {
+        sTimersPaused = true;
+        sendFrame("webview.timers", Host.fields("paused", true));
+    }
+
+    @Override
+    public void resumeTimers() {
+        sTimersPaused = false;
+        sendFrame("webview.timers", Host.fields("paused", false));
+    }
+
+    /** The device suspends the page's media and mutes its capture until onResume. */
+    @Override
+    public void onPause() {
+        mPaused = true;
+        sendFrame("webview.pause", Host.fields("paused", true));
+    }
+
+    @Override
+    public void onResume() {
+        mPaused = false;
+        sendFrame("webview.pause", Host.fields("paused", false));
+    }
+
+    @Override public boolean isPaused() { return mPaused; }
+
+    /** The HTTP cache of the application's pages, as in Chromium: in memory, and on disk with `includeDiskFiles`. */
+    @Override
+    public void clearCache(boolean includeDiskFiles) {
+        sendFrame("webview.cache.clear", Host.fields("disk", includeDiskFiles));
+    }
+
+    /** The device keeps its list: the back list starts at the current page from now on. */
+    @Override
+    public void clearHistory() {
+        sendFrame("webview.history.clear", Host.fields());
+    }
+
+    /** Pixels a second of the view, as the device scrolls the page by its points. */
+    @Override
+    public void flingScroll(int vx, int vy) {
+        if (mScroll == null) return;
+        double scale = pixelsPerPoint();
+        sendFrame("webview.fling", Host.fields("vx", vx / scale, "vy", vy / scale));
+    }
+
+    private static final double ZOOM_SLACK = 1e-3;
+
+    @Override
+    public boolean canZoomIn() {
+        return mZoom <= 0 || mZoom < mZoomMax - ZOOM_SLACK;
+    }
+
+    @Override
+    public boolean canZoomOut() {
+        return mZoom <= 0 || mZoom > mZoomMin + ZOOM_SLACK;
+    }
+
+    /** The page's zoom by `zoomFactor` (0.01 to 100, as WebView checks), within the page's limits. */
+    @Override
+    public boolean zoomBy(float zoomFactor) {
+        return sendFrame("webview.zoom", Host.fields("by", (double) zoomFactor));
+    }
+
+    @Override
+    public boolean zoomIn() {
+        return canZoomIn() && zoomBy(1.25f);
+    }
+
+    @Override
+    public boolean zoomOut() {
+        return canZoomOut() && zoomBy(0.8f);
+    }
+
+    /** A newer report about the view, as the host sent it (Host.FRAME). */
+    private void frame(String type, JSONObject header, byte[] body) {
+        switch (type) {
+            case "webview.visited":
+                if (mClient != null) {
+                    mClient.doUpdateVisitedHistory(mWebView, Local.guest(header.optString("url")),
+                            header.optBoolean("reload"));
+                }
+                break;
+            case "webview.visible":
+                if (mClient != null) mClient.onPageCommitVisible(mWebView, Local.guest(header.optString("url")));
+                break;
+            case "webview.icon": {
+                Bitmap icon = body == null ? null : BitmapFactory.decodeByteArray(body, 0, body.length);
+                if (icon == null) break;
+                mFavicon = icon;
+                if (mChrome != null) mChrome.onReceivedIcon(mWebView, icon);
+                break;
+            }
+            case "webview.touchicon":
+                mTouchIcon = Local.guest(header.optString("url"));
+                if (mChrome != null) {
+                    mChrome.onReceivedTouchIconUrl(mWebView, mTouchIcon, header.optBoolean("precomposed"));
+                }
+                break;
+            case "webview.zoomed":
+                zoomed(header);
+                break;
+            case "webview.dialog":
+                dialog(header);
+                break;
+            case "webview.files":
+                files(header);
+                break;
+            case "webview.permission":
+                permission(header);
+                break;
+            case "webview.geolocation":
+                geolocation(header);
+                break;
+            case "webview.fullscreen":
+                fullscreen(header.optBoolean("shown"));
+                break;
+            case "webview.gone":
+                gone(header.optInt("req"));
+                break;
+            default:
+                break;
+        }
+    }
+
+    /** The page's zoom changed, or its limits: the client hears the view's new scale (onScaleChanged). */
+    private void zoomed(JSONObject header) {
+        double previous = mZoom;
+        mZoom = header.optDouble("zoom", 0);
+        mZoomMin = header.optDouble("min", 0);
+        mZoomMax = header.optDouble("max", 0);
+        sendInitialScale();
+        if (previous <= 0 || mZoom <= 0 || Math.abs(previous - mZoom) < ZOOM_SLACK || mClient == null) return;
+        double scale = pixelsPerPoint();
+        mClient.onScaleChanged(mWebView, (float) (previous * scale), (float) (mZoom * scale));
+    }
+
+    /**
+     * A page's alert, confirm or prompt: the client answers it
+     * (WebChromeClient.onJsAlert, onJsConfirm, onJsPrompt), or, when it
+     * leaves it, the device shows its own dialog. The page waits either way.
+     */
+    private void dialog(JSONObject header) {
+        int request = header.optInt("req");
+        String url = Local.guest(header.optString("url"));
+        String message = header.optString("message");
+        JsPromptResult result = Prompts.dialog((confirmed, text) -> {
+            JSONObject answer = Host.fields("req", request, "handled", true, "ok", confirmed);
+            try {
+                if (text != null) answer.put("text", text);
+            } catch (JSONException e) {
+                return;
+            }
+            sendFrame("webview.dialog.answer", answer);
+        });
+        WebChromeClient chrome = mChrome;
+        boolean handled = false;
+        if (chrome != null) {
+            switch (header.optString("kind")) {
+                case "alert":
+                    handled = chrome.onJsAlert(mWebView, url, message, result);
+                    break;
+                case "confirm":
+                    handled = chrome.onJsConfirm(mWebView, url, message, result);
+                    break;
+                case "prompt":
+                    handled = chrome.onJsPrompt(mWebView, url, message, header.optString("default"), result);
+                    break;
+                default:
+                    break;
+            }
+        }
+        if (!handled) sendFrame("webview.dialog.answer", Host.fields("req", request, "handled", false));
+    }
+
+    /**
+     * A page's file input (WebChromeClient.onShowFileChooser): the files the
+     * client chooses go to the device (Uploads). The device asks only an
+     * application whose client chooses files; a client that declines leaves
+     * the input without a file, as in Android.
+     */
+    private void files(JSONObject header) {
+        int request = header.optInt("req");
+        List<String> accept = strings(header.optJSONArray("accept"));
+        boolean[] answered = {false};
+        ValueCallback<Uri[]> callback = uris -> {
+            synchronized (answered) {
+                if (answered[0]) throw new IllegalStateException("Duplicate showFileChooser result");
+                answered[0] = true;
+            }
+            Uploads.send(mContext, this::sendFrame, request, uris);
+        };
+        WebChromeClient chrome = mChrome;
+        boolean handled = chrome != null && chrome.onShowFileChooser(mWebView, callback, new Prompts.FileChooser(
+                header.optBoolean("multiple"), header.optBoolean("directory"), accept.toArray(new String[0]),
+                header.optBoolean("capture")));
+        if (handled) return;
+        synchronized (answered) {
+            if (answered[0]) return;
+            answered[0] = true;
+        }
+        sendFrame("webview.files.answer", Host.fields("req", request, "handled", false));
+    }
+
+    private static List<String> strings(JSONArray values) {
+        List<String> strings = new ArrayList<>();
+        for (int i = 0; values != null && i < values.length(); i++) strings.add(values.optString(i));
+        return strings;
+    }
+
+    /** Whether the application holds Android's permission for each of `resources` (camera, microphone). */
+    private boolean holds(String[] resources) {
+        for (String resource : resources) {
+            String permission = PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource) ? Manifest.permission.CAMERA
+                    : PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource) ? Manifest.permission.RECORD_AUDIO
+                    : null;
+            if (permission != null && mContext.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * A page asks for the camera or the microphone: the client grants or
+     * denies it (onPermissionRequest), and a grant counts only for what the
+     * application itself may use; a client that leaves it lets the device
+     * ask the person. The device refuses at once where the person turned
+     * the device off for Android.
+     */
+    private void permission(JSONObject header) {
+        int request = header.optInt("req");
+        String[] asked = Prompts.resources(strings(header.optJSONArray("resources")));
+        Uri origin = Uri.parse(Local.guest(header.optString("origin")) + "/");
+        WebChromeClient chrome = mChrome;
+        if (asked.length > 0 && Prompts.overrides(chrome, WebChromeClient.class, "onPermissionRequest",
+                PermissionRequest.class)) {
+            chrome.onPermissionRequest(new Prompts.Permission(origin, asked, granted -> sendFrame(
+                    "webview.permission.answer", Host.fields("req", request, "decision",
+                            Prompts.covers(granted, asked) && holds(asked) ? "grant" : "deny"))));
+        } else {
+            sendFrame("webview.permission.answer", Host.fields("req", request, "decision",
+                    asked.length > 0 && holds(asked) ? "prompt" : "deny"));
+        }
+    }
+
+    /**
+     * A page asks for the position (onGeolocationPermissionsShowPrompt): a
+     * decision the application kept answers it, else its client does, else
+     * the device asks the person. Without Android's location permission or
+     * with setGeolocationEnabled(false) the page is refused.
+     */
+    private void geolocation(JSONObject header) {
+        int request = header.optInt("req");
+        String origin = Local.guest(header.optString("origin")) + "/";
+        GeolocationPermissions permissions = GeolocationPermissions.getInstance();
+        Geolocation kept = permissions instanceof Geolocation ? (Geolocation) permissions : null;
+        boolean located = mContext.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED || mContext.checkSelfPermission(
+                Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+        Boolean decision = kept == null ? null : kept.decision(origin);
+        WebChromeClient chrome = mChrome;
+        if (!mSettings.geolocation() || !located) {
+            answerGeolocation(request, "deny");
+        } else if (decision != null) {
+            answerGeolocation(request, decision ? "grant" : "deny");
+        } else if (Prompts.overrides(chrome, WebChromeClient.class, "onGeolocationPermissionsShowPrompt",
+                String.class, GeolocationPermissions.Callback.class)) {
+            boolean[] answered = {false};
+            chrome.onGeolocationPermissionsShowPrompt(origin, (asked, allow, retain) -> {
+                synchronized (answered) {
+                    if (answered[0]) return;
+                    answered[0] = true;
+                }
+                if (retain && kept != null) kept.keep(origin, allow);
+                answerGeolocation(request, allow ? "grant" : "deny");
+            });
+        } else {
+            answerGeolocation(request, "prompt");
+        }
+    }
+
+    private void answerGeolocation(int request, String decision) {
+        sendFrame("webview.geolocation.answer", Host.fields("req", request, "decision", decision));
+    }
+
+    /**
+     * An element of the page went fullscreen, which the device shows over
+     * everything: the client gets a placeholder view (onShowCustomView), and
+     * its callback ends the fullscreen. When it ends, the client hears it
+     * (onHideCustomView).
+     */
+    private void fullscreen(boolean shown) {
+        WebChromeClient chrome = mChrome;
+        if (shown && mCustomView == null && chrome != null) {
+            View placeholder = new View(mContext);
+            placeholder.setBackgroundColor(Color.BLACK);
+            mCustomView = placeholder;
+            chrome.onShowCustomView(placeholder, () -> {
+                if (mCustomView == placeholder) sendFrame("webview.fullscreen.exit", Host.fields());
+            });
+        } else if (!shown && mCustomView != null) {
+            mCustomView = null;
+            if (chrome != null) chrome.onHideCustomView();
+        }
+    }
+
+    /**
+     * The device ended the page's process. A client of onRenderProcessGone
+     * hears it as Android reports a process the system killed, and the
+     * application ends when it does not take it, as with Chromium; without
+     * such a client the device loads the page again.
+     */
+    private void gone(int request) {
+        WebViewClient client = mClient;
+        if (!Prompts.overrides(client, WebViewClient.class, "onRenderProcessGone", WebView.class,
+                RenderProcessGoneDetail.class)) {
+            sendFrame("webview.gone.answer", Host.fields("req", request, "reload", true));
+            return;
+        }
+        boolean handled = client.onRenderProcessGone(mWebView, new Prompts.Gone());
+        sendFrame("webview.gone.answer", Host.fields("req", request, "reload", false));
+        if (!handled) {
+            Log.e(Host.TAG, "the page's process ended and the WebView's client did not take it: the application ends");
+            Process.killProcess(Process.myPid());
+        }
+    }
 
     @Override
     public ViewDelegate getViewDelegate() {
@@ -947,6 +1398,12 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
             case Host.RECONNECTED:
                 sendSettings();
                 sendInterfaces();
+                mOptionsSent = null;
+                sendOptions();
+                if (mPaused) sendFrame("webview.pause", Host.fields("paused", true));
+                if (sTimersPaused) sendFrame("webview.timers", Host.fields("paused", true));
+                mInitialScaleSent = false;
+                sendInitialScale();
                 mInjection.resend();
                 mBackBands.resend();
                 if (mUrl != null && !mUrl.isEmpty()) loadUrl(mUrl);
@@ -1054,6 +1511,14 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
             }
             case Host.CLOSE:
                 if (mChrome != null) mChrome.onCloseWindow(mWebView);
+                break;
+            case Host.FRAME:
+                try {
+                    frame(data.getString("t", ""), new JSONObject(data.getString("header", "{}")),
+                            data.getByteArray("body"));
+                } catch (JSONException e) {
+                    Log.w(Host.TAG, "a report of the host: " + e);
+                }
                 break;
             case Host.LONG_PRESS: {
                 WebView.HitTestResult hit = new WebView.HitTestResult();
@@ -1215,7 +1680,12 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     }
     @Override public void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {}
     @Override public boolean requestChildRectangleOnScreen(View child, Rect rect, boolean immediate) { return false; }
-    @Override public void setBackgroundColor(int color) {}
+    /** The device's view shows an opaque colour under the page; a translucent one is laid over white. */
+    @Override public void setBackgroundColor(int color) {
+        mBackground = color;
+        mBackgroundSet = true;
+        sendOptions();
+    }
     @Override public void setLayerType(int layerType, Paint paint) {}
     @Override public void preDispatchDraw(Canvas canvas) {}
     @Override public void onStartTemporaryDetach() {}
