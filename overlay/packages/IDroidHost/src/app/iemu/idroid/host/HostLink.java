@@ -51,7 +51,7 @@ final class HostLink {
     static final String TAG = "IDroidHost";
     static final int PORT = 5562;
     static final int VERSION = 1;
-    private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "share.receive", "config", "share", "sharesheet", "ime", "open", "media", "camera", "webview", "webview.edges", "webview.api", "webview.proxy", "nowplaying", "pip", "speech", "launcher", "launcher.info", "launcher.cards", "launcher.layout2", "launcher.layout3", "launcher.library", "launcher.search", "launcher.split", "launcher.bar", "launcher.desktop", "launcher.panels", "launcher.motion", "launcher.slideover", "launcher.split.open", "screen"};
+    private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "share.receive", "config", "share", "sharesheet", "ime", "open", "media", "camera", "webview", "webview.edges", "webview.api", "webview.proxy", "nowplaying", "pip", "speech", "launcher", "launcher.info", "launcher.cards", "launcher.layout2", "launcher.layout3", "launcher.library", "launcher.search", "launcher.split", "launcher.bar", "launcher.desktop", "launcher.panels", "launcher.motion", "launcher.slideover", "launcher.split.open", "screen", "adb.keys"};
 
     private static HostLink sInstance;
 
@@ -350,6 +350,7 @@ final class HostLink {
                     if (frame.type().startsWith("ime.")) HostKeyboard.apply(frame);
                     else if (frame.type().startsWith("webview.")) WebViewRelay.deliver(this, frame);
                     else if (frame.type().startsWith("launcher.")) LauncherRelay.deliver(frame);
+                    else if (frame.type().startsWith("adb.keys")) AdbKeysBridge.request(mContext, this, frame);
                     break;
             }
         } catch (JSONException | RuntimeException e) {

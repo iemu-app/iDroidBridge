@@ -7,5 +7,6 @@
         <permission name="android.permission.WRITE_SECURE_SETTINGS" />
         <permission name="android.permission.INSTALL_LOCATION_PROVIDER" />
         <permission name="android.permission.START_ACTIVITIES_FROM_BACKGROUND" />
+        <permission name="android.permission.MANAGE_DEBUGGING" />
     </privapp-permissions>
 </permissions>

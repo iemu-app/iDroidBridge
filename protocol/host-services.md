@@ -265,6 +265,19 @@ Android 的螢幕不會自己逾時（`screen_off_timeout` 是 `INT_MAX`），�
 
 host 在 `on` 為 `true` 時讓裝置保持清醒，否則交給裝置自己的自動鎖定。guest 只在 host 提供 `screen` 時送；host 在 guest 的 hello 有 `screen` 時才依它，否則照舊。
 
+### ADB 金鑰（`adb.keys`，版本 1）
+
+Android 信任的電腦以 `/data/misc/adb/adb_keys` 為準（除了 host 自己那把，見 Kernarium 的 adbd topic）：在 Android 的「要允許 USB 偵錯嗎？」選了一律允許的電腦、host 加進去的金鑰，都是這個檔案裡的一行。檔案由 framework 的 adb 服務管理（Kernarium 的 frameworks/base adb topic：`IAdbManager.getUserKeys`、`addUserKey`、`removeUserKey`；有人直接改檔案時，framework 也照檔案更新），一把金鑰在最後一次連線後 `window` 毫秒內沒再連線，Android 就把它從檔案移除。adbd 只在 USB 偵錯開著時信任這些金鑰。
+
+| `t` | 方向 | 欄位 | 意義 |
+|---|---|---|---|
+| `adb.keys` | host → guest | `req` | 列出金鑰 |
+| `adb.keys.add` | host → guest | `req`、`key` | 加入一行 adb 公鑰（`base64 註解`，`adbkey.pub` 的內容），當作剛連線過；已有同一行時重新開始計時 |
+| `adb.keys.remove` | host → guest | `req`、`key` | 移除這一行，並結束用它驗證的連線（Android 的「撤銷 USB 偵錯授權」也會；設定 `adb_disconnect_sessions_on_revoke` 為 0 時不結束） |
+| `adb.keys.reply` | guest → host | `req`、`keys`：每筆 `key`（那一行）、`last`（最後連線，毫秒）、`expires`（Android 移除它的時間，毫秒；不會過期時 0）；`window`（毫秒，0 表示不會過期）、`debugging`（USB 偵錯開著）；可省略的 `error`（`invalid`：`key` 不是一把 adb 公鑰，沒有加入；`unavailable`：adb 服務沒有回答） | 每個請求都以做完之後的清單回答 |
+
+guest 不主動通知變動：host 在顯示清單時自己定時再問，並在 `expires` 到時把那把金鑰從畫面拿掉。清單也可能有 host 自己那把：USB 偵錯開著時，adbd 會把 host 的連線回報給 framework，framework 就把它寫進檔案。host 自己濾掉它。
+
 ### 子母畫面（`pip`，host → guest）
 
 ```json
