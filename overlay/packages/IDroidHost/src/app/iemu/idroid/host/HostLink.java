@@ -51,7 +51,7 @@ final class HostLink {
     static final String TAG = "IDroidHost";
     static final int PORT = 5562;
     static final int VERSION = 1;
-    private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "share.receive", "config", "share", "sharesheet", "ime", "open", "media", "photos", "camera", "webview", "webview.edges", "nowplaying", "pip", "speech", "launcher", "launcher.info", "launcher.cards", "launcher.layout2", "launcher.layout3", "launcher.library", "launcher.search", "launcher.split", "launcher.bar", "launcher.desktop", "launcher.panels", "launcher.motion", "launcher.slideover", "launcher.split.open", "screen"};
+    private static final String[] CAPABILITIES = {"clipboard", "clipboard.offer", "share.receive", "config", "share", "sharesheet", "ime", "open", "media", "camera", "webview", "webview.edges", "nowplaying", "pip", "speech", "launcher", "launcher.info", "launcher.cards", "launcher.layout2", "launcher.layout3", "launcher.library", "launcher.search", "launcher.split", "launcher.bar", "launcher.desktop", "launcher.panels", "launcher.motion", "launcher.slideover", "launcher.split.open", "screen"};
 
     private static HostLink sInstance;
 
@@ -291,12 +291,10 @@ final class HostLink {
                             () -> ScreenBridge.hostConnected(mContext));
                     LauncherRelay.hostChanged(mContext);
                     // The host connects early in the boot, before the user's storage
-                    // (preferences, MediaProvider) is there.
+                    // (preferences) is there.
                     whenUnlocked(() -> {
                         if (offered.contains("ime")) runQuietly("keyboard",
                                 () -> HostKeyboard.selectOnce(mContext));
-                        if (offered.contains("photos")) runQuietly("photos",
-                                () -> PhotosProvider.libraryChanged(mContext));
                         if (offered.contains("nowplaying")) runQuietly("nowplaying",
                                 () -> NowPlayingBridge.hostConnected(mContext));
                     });
@@ -332,9 +330,6 @@ final class HostLink {
                 case "share.pick":
                 case "share.cancel":
                     ChooserActivity.deliver(frame);
-                    break;
-                case "photos.changed":
-                    PhotosProvider.libraryChanged(mContext);
                     break;
                 case "pip":
                     DrawingBridge.pictureInPicture(frame.header.optBoolean("active"));

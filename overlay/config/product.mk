@@ -6,7 +6,6 @@
 PRODUCT_PACKAGES += \
     IDroidLauncher \
     IDroidFrameworkOverlay \
-    IDroidMediaProviderOverlay \
     IDroidHost \
     IDroidBrowser \
     IDroidWebView \

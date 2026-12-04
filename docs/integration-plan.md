@@ -92,7 +92,7 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 | 分享：統一使用 iOS 分享面板 | ✅ 協定（Mac 上以模擬 host 驗證）；Andarium 在 Mac 上收到面板請求、Android 端返回時收起；畫面待人工確認／🟡 iOS | 以 RRO 覆寫 `config_chooserActivity`；Android app 以自訂 `UIActivity` 列在面板裡；沒有 iOS 端時退回 Android 原本的選單 |
 | 從其他 iOS app 分享進 Android（Share Extension） | ✅ Simulator／🟡 iOS | Share Extension 把檔案與文字放進 App Group，Andarium 交給選定的 Android activity；Simulator 上從「照片」分享到使用者裝的 app，檔案完整送達。分享目標依各 activity 的 MIME 類型過濾（r20） |
 | 圖片、影片、音訊、PDF、Office 文件交給 iOS Quick Look | ✅ Mac／Simulator | 見下方「Quick Look」；標註寫回待實機 |
-| 照片：iOS 照片庫出現在 Android 原生照片選擇器 | ✅ 協定（Mac 上以模擬 host 驗證）／🟡 iOS | `CloudMediaProvider`；縮圖用 PhotoKit 現取，選中時才取原檔；RRO 設為預設雲端相簿。每筆要有檔案大小（選擇器拒收大小為 0 的項目）：取 PhotoKit 資源記錄的大小（`fileSize`，非公開鍵，上架審核有風險），取不到時用像素或長度估計 |
+| 照片：app 要照片時開 iOS 的照片選擇器 | 🟡 iOS | `PickerActivity` 接下 `ACTION_PICK_IMAGES` 與要圖片或影片的 `ACTION_PICK`、`ACTION_GET_CONTENT`，以 `photos.pick` 開 iOS 的照片選擇器，不需要照片權限；選中的項目寫成暫存檔，guest 分段讀取。Android 的照片選擇器沒有 iOS 的照片 |
 | 照片：Android 存的照片一律進 iOS 相簿 | ✅ Simulator | Andarium 每 5 秒看 /sdcard 的 DCIM、Pictures、Movies，放了 15 秒沒變的照片與影片以「只新增」權限存進 iOS 照片圖庫，成功後從 /sdcard 刪除並通知 MediaProvider；跳過暫存、隱藏檔與 `.nomedia` 資料夾。移除 LineageOS 的相簿 app（Glimpse） |
 | 照片：iphotofs（iOS 照片庫做成 Android 的媒體 volume） | ⚪ | 補上 MediaStore／`READ_MEDIA_IMAGES` 與 SAF 看不到 iOS 照片的缺口（自建相簿的 app：WhatsApp、IG、Telegram、LINE）。做法：主機端以 PhotoKit 產生虛擬目錄、開檔才匯出原檔；guest 端掛成 vold StubVolume（ARC 的做法）。難點：MediaProvider 掃描與縮圖會讀每個檔案，要改成向主機要中繼資料與縮圖；PhotoKit 不能讀原檔的一段；darwinfs 要加開檔時產生檔案的掛鉤（bridge ABI）。先做唯讀 spike，量一萬張的掃描成本 |
 | 相機：拍照 intent 交給 iOS 相機 | ✅ 協定（Mac 上以模擬 host 驗證）；Android 端先離開時以 `camera.dismiss` 收起相機／🟡 iOS | `ACTION_IMAGE_CAPTURE`／`VIDEO_CAPTURE`，結果寫回 app 指定的 URI |

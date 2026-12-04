@@ -17,8 +17,6 @@
     <uses-permission android:name="android.permission.READ_CLIPBOARD_IN_BACKGROUND" />
     <uses-permission android:name="android.permission.SUPPRESS_CLIPBOARD_ACCESS_NOTIFICATION" />
     <uses-permission android:name="android.permission.START_ACTIVITY_AS_CALLER" />
-    <uses-permission android:name="android.permission.READ_DEVICE_CONFIG" />
-    <uses-permission android:name="android.permission.WRITE_DEVICE_CONFIG" />
     <uses-permission android:name="android.permission.INSTALL_LOCATION_PROVIDER" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
@@ -293,16 +291,6 @@
             android:name=".WebViewRelay"
             android:authorities="app.iemu.idroid.host.webview"
             android:exported="true" />
-
-        <provider
-            android:name=".PhotosProvider"
-            android:authorities="app.iemu.idroid.host.photos"
-            android:permission="com.android.providers.media.permission.MANAGE_CLOUD_MEDIA_PROVIDERS"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.content.action.CLOUD_MEDIA_PROVIDER" />
-            </intent-filter>
-        </provider>
 
         <!-- Android's only text-to-speech engine: the device's voices. -->
         <service

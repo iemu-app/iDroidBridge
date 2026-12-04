@@ -176,25 +176,18 @@ host → guest：
 
 路徑相對於 /sdcard（`/storage/emulated/0`）。被刪除的路徑也一樣列出，MediaProvider 會把它移出索引。guest 會等 darwinfs 的 revalidate 間隔過了再掃描，確保看得到變更。
 
-### 照片庫（`photos`，版本 1）
+### 照片選擇器（`photos.pick`，版本 1）
 
-`app.iemu.idroid.host` 的 `PhotosProvider` 是 Android 照片選擇器的雲端相簿（`CloudMediaProvider`），內容是 iOS 的照片庫。guest 發請求，host 以 `{"t": "photos.reply", "req": N, …}` 回應同一個 `req`；拒絕或失敗時回應只有 `error`。guest 把型別以 `.reply` 結尾的訊息都當成對同一個 `req` 的回應。
+app 要照片或影片時（照片選擇器的 `ACTION_PICK_IMAGES`，以及要圖片或影片的 `ACTION_PICK`、`ACTION_GET_CONTENT`），`app.iemu.idroid.host` 的 `PickerActivity` 改開裝置自己的照片選擇器。guest 發請求，host 以 `{"t": "photos.reply", "req": N, …}` 回應同一個 `req`；拒絕或失敗時回應只有 `error`。guest 把型別以 `.reply` 結尾的訊息都當成對同一個 `req` 的回應。
 
 | 請求（guest → host） | 回應欄位 |
 |---|---|
-| `photos.info` | `collection`、`generation` |
-| `photos.media`：`since`（0 或省略表示全部）、`page`、`size` | `collection`、`generation`、`next`（省略表示最後一頁）、`items`：`id`、`taken`（毫秒）、`gen`、`mime`、`w`、`h`、`ms`（影片長度）、`fav`、`bytes`（原檔大小，必須大於 0，否則照片選擇器會丟掉這一筆） |
-| `photos.deleted`：`since` | `collection`、`ids` |
-| `photos.preview`：`id`、`w`、`h`、`thumb` | body 是 JPEG；影片而且 `thumb` 為 false 時改回 `video: true`，guest 改開原檔 |
-| `photos.open`：`id` | `handle`、`size`、`mime`。host 先把原檔（必要時從 iCloud 下載）寫成暫存檔 |
+| `photos.pick`：`max`（最多幾個，0 表示不限）、`filter`（`images`、`videos`、`any`） | `picked`：每筆 `handle`、`size`、`mime`、`name`，依挑選的順序；取消時是空陣列。host 開裝置自己的照片選擇器（不需要照片權限），把挑中的項目以最相容的格式（JPEG、H.264）寫成暫存檔，guest 以 `photos.read`／`photos.close` 取用。host 的 hello 列出 `photos.pick` 時才有 |
 | `photos.read`：`handle`、`offset`、`length` | body 是那一段資料 |
 | `photos.close`：`handle` | （無回應）host 刪掉暫存檔 |
-| `photos.pick`：`max`（最多幾個，0 表示不限）、`filter`（`images`、`videos`、`any`） | `picked`：每筆 `handle`、`size`、`mime`、`name`，依挑選的順序；取消時是空陣列。host 開裝置自己的照片選擇器（不需要照片權限），把挑中的項目以最相容的格式（JPEG、H.264）寫成暫存檔，guest 以 `photos.read`／`photos.close` 取用。host 的 hello 列出 `photos.pick` 時才有 |
 | `photos.dismiss`：`req` | （無回應）呼叫的 app 先離開了，host 關掉還開著的選擇器 |
 
-host → guest：`{"t": "photos.changed"}`，照片庫有變動，guest 請 MediaProvider 重新同步。
-
-`generation` 是 host 依 PhotoKit 的 persistent change token 維護的遞增序號；`collection` 變了表示 host 無法提供增量變更，MediaProvider 會整個重新同步。host 在 Andarium 位於前景時才向使用者要照片權限，沒有權限時 `collection` 為 `unavailable`、清單是空的。原檔只在使用者選中後才傳，guest 以 `photos.read` 一段段拉取，自帶流量控制。
+host 不讀照片庫，也不要照片庫的權限。檔案只在使用者選中後才傳，guest 以 `photos.read` 一段段拉取，自帶流量控制；相機拍的影片也這樣取（見「相機」）。
 
 ### 預覽（`preview`，版本 1）
 

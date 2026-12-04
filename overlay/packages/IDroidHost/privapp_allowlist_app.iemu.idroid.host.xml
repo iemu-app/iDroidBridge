@@ -5,7 +5,6 @@
         <permission name="android.permission.CHANGE_CONFIGURATION" />
         <permission name="android.permission.MODIFY_DAY_NIGHT_MODE" />
         <permission name="android.permission.WRITE_SECURE_SETTINGS" />
-        <permission name="android.permission.WRITE_DEVICE_CONFIG" />
         <permission name="android.permission.INSTALL_LOCATION_PROVIDER" />
         <permission name="android.permission.START_ACTIVITIES_FROM_BACKGROUND" />
     </privapp-permissions>
