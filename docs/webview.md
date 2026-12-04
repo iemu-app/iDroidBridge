@@ -35,7 +35,7 @@ provider 的程式碼跑在每個 app 自己的程序裡，而 app 不能開 vso
 - 一個平台簽章的系統套件。`config_webview_packages.xml`（framework overlay，放在 system_ext，才蓋得過 LineageOS 在 product 的清單）把它列在第一個，成為預設；Chromium WebView 列在後面，到 W4 拿掉以前都可以在開發者選項裡切回去。
 - `WebViewProvider` 的呼叫轉成通道上的 RPC。同步的 getter（`getUrl`、`getTitle`、`canGoBack`、`getProgress`…）讀 guest 端的快取，由 host 推送的導覽事件更新，不等 host。
 - 回呼（`WebViewClient`、`WebChromeClient`）由 host 事件觸發，在 app 的 UI thread 執行。需要回傳值的（`shouldOverrideUrlLoading`、`onJsAlert` 的結果）由 host 端的 WKWebView delegate 等 guest 的回答（completion handler 本來就是非同步的）。
-- `androidx.webkit` 的擴充（`WebViewFeature`）：provider 帶 AndroidX 的 glue（`org.chromium.support_lib_glue.SupportLibReflectionUtil`，`Compat`），只回報實作了的功能（設定類、`DOCUMENT_START_SCRIPT`、`WEB_MESSAGE_LISTENER`），其餘回報不支援，app 自己退回標準 API。
+- `androidx.webkit` 的擴充（`WebViewFeature`）：provider 帶 AndroidX 的 glue（`org.chromium.support_lib_glue.SupportLibReflectionUtil`，`Compat`），只回報實作了的功能（設定類、`DOCUMENT_START_SCRIPT`、`WEB_MESSAGE_LISTENER`、`GET_COOKIE_INFO`、`MUTE_AUDIO`，以及 framework API 已涵蓋、AndroidX 直接走 framework 的訊息通道、錯誤、client、service worker、visual state callback），其餘回報不支援，app 自己退回標準 API。`PROXY_OVERRIDE` 不在這裡。
 
 ### 畫面合成
 
@@ -52,7 +52,14 @@ guest 用 `drm_hwcomposer` 透過 virtio-gpu 輸出單一 scanout，整個畫面
 
 | 項目 | 狀況 |
 |---|---|
-| 載入、導覽、JS 執行、對話框、SSL 錯誤、下載、設定 | 直接對應 WKWebView 的 API 與 delegate |
+| 載入、導覽、JS 執行、SSL 錯誤、下載、設定 | 直接對應 WKWebView 的 API 與 delegate；頁面以 `download` 屬性下載的連結也交給 `DownloadListener` |
+| 頁面的問題：對話框、檔案選擇、相機與麥克風、位置 | 先問 app，照 `WebChromeClient` 對應方法的語意（host services `webview.api`）；app 不處理時才由裝置顯示自己的。裝置上 iDroid 的相機、麥克風或位置選擇為「關」時直接拒絕、不問；允許還要 app 自己有 Android 的權限。檔案選擇只問覆寫 `onShowFileChooser` 的 app，它選的檔案由 provider 讀出送給 host；其他 app 用裝置的檔案選擇。位置要 iOS 27 起才問 app。WKWebView 沒有 `onJsBeforeUnload` 的問題 |
+| 全螢幕（element fullscreen） | WKWebView 自己蓋住整個裝置畫面顯示；app 的 `onShowCustomView` 得到黑色的佔位 view，它的回呼結束全螢幕，離開時 `onHideCustomView` |
+| 頁面程序結束 | 覆寫 `onRenderProcessGone` 的 app 收到（系統結束的），回 false 時 app 結束，如 Chromium；沒覆寫的 app，host 重新載入頁面 |
+| 縮放、暫停、快取、上一頁清單 | `zoomBy`／`zoomIn`／`zoomOut`／`setInitialScale` 與 `onScaleChanged` 對應 web view 的縮放；雙指縮放要 `supportZoom` 與 `builtInZoomControls` 都開，如 Android；`textZoom` 套成頁面縮放；`onPause`／`pauseTimers` 暫停媒體、擷取改為靜音（JavaScript 計時器照常）；`clearCache` 清 HTTP 快取；`clearHistory` 讓上一頁清單從目前這頁開始（WKWebView 不能刪清單） |
+| 背景色 | 不透明的顏色顯示在頁面下；半透明或透明的疊在白色上：web view 在 guest 畫面底下，洞裡看不到 Android 的內容 |
+| 儲存（`WebStorage`） | WebKit 依網站（可註冊網域）記錄：`getOrigins` 列出網站，`deleteOrigin` 刪整個網站，app 自服務 origin（`guest-` scheme）的資料只有 `deleteAllData` 刪得到；沒有用量與配額 |
+| Service Worker | WKWebView 只給宣告 App-Bound Domains 的 iOS app，iDroid 的頁面沒有 `navigator.serviceWorker`；`ServiceWorkerController` 的設定只保留值 |
 | `addJavascriptInterface`（同步、有回傳值） | 注入一段 JS，用 `prompt()` 做同步呼叫；WKUIDelegate 的 prompt handler 會讓 JS 停住等結果 |
 | AndroidX `addDocumentStartJavaScript`、`addWebMessageListener` | 每個文件開始時以 WKUserScript 注入所有 frame，順序是 JS interface、listener 的物件、文件開始腳本；JS 依 frame 的 origin（`guest-` scheme 換回原本的）比對規則，規則與 Chromium 相同，由 provider 檢查（不合法就拋 `IllegalArgumentException`）。規則含 `*` 的腳本原樣注入，其他包在只有符合的 frame 才執行的區塊裡（頂層的 `let`／`const`／`class` 因此只在腳本內）。物件經 `WKScriptMessageHandler` 送訊息，host 依 `WKScriptMessage.frameInfo` 的 origin 再檢查一次；`JavaScriptReplyProxy` 的回覆以 `evaluateJavaScript(in: frame)` 送回發訊息的物件，文件換掉就丟棄。限制：只有字串（沒有 `WEB_MESSAGE_ARRAY_BUFFER`、MessagePort）；有 listener 的 app，頁面看得到 `window.webkit`（注入的腳本會刪，WebKit 不讓刪時就留著） |
 | `CookieManager`（同步） | guest 端鏡像快取，由 WKHTTPCookieStore 的觀察者更新 |
@@ -66,7 +73,7 @@ guest 用 `drm_hwcomposer` 透過 virtio-gpu 輸出單一 scanout，整個畫面
 |---|---|---|
 | W1 原生 layer | SurfaceView + sideband → `drm_hwcomposer` → 透明洞 + 每幀清單 → host 擺放一個原生 view；觸控穿透 | 一個測試 app 的 RecyclerView 裡有一塊 host 畫的色塊，捲動時對齊、被 dialog 蓋住時正確 |
 | W2 最小 provider | `loadUrl`、導覽回呼、`evaluateJavascript`、基本 `WebSettings`、`WebViewClient`／`WebChromeClient` 常用回呼 | 範例 app 能瀏覽、捲動、回上一頁 |
-| W3 完整 API | JS interface、Cookie、檔案選擇、下載、權限、`WebMessagePort`、資料隔離 | 常見 app（登入頁、內嵌說明頁）可用 |
+| W3 完整 API | JS interface、Cookie、檔案選擇、下載、權限、`WebMessagePort`、資料隔離；頁面的問題先問 app、儲存、縮放、全螢幕 | 常見 app（登入頁、內嵌說明頁、Tauri 式 app）可用；Kernarium 的 WebView probe（`android-webview`）全部通過 |
 | W4 收尾 | 映像拿掉 Chromium WebView；`ACTION_VIEW` http(s) 與 Custom Tabs 改走 Safari／SFSafariViewController，OAuth 走 ASWebAuthenticationSession | 映像驗證通過，沒有 Chromium |
 
 W1 是整個設計的風險所在，先做。原生 layer 機制之後也給相機預覽、影片（AVSampleBufferDisplayLayer）和地圖用。

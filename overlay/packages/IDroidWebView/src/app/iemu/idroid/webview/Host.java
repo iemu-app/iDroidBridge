@@ -7,6 +7,8 @@ import android.os.Bundle;
 import android.util.Log;
 
 import app.iemu.idroid.pieces.Pieces;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /**
  * The device's web views, through the host services application
@@ -41,6 +43,12 @@ final class Host {
     static final int WINDOW = 21;
     static final int CLOSE = 22;
     static final int LONG_PRESS = 23;
+    /**
+     * Any newer report about a view, as the host sent it: its type ("t"),
+     * its header as JSON ("header") and its body ("body"). Only a host and a
+     * relay that offer `webview.api` send them.
+     */
+    static final int FRAME = 24;
 
     private Host() {}
 
@@ -73,8 +81,51 @@ final class Host {
     }
 
     /** A call about view `id`. */
-    static void call(Context context, String method, int id, Bundle extras) {
+    static Bundle call(Context context, String method, int id, Bundle extras) {
         extras.putInt("id", id);
-        call(context, method, extras);
+        return call(context, method, extras);
+    }
+
+    /**
+     * A message of type `type` about view `id`, passed on as it is; false
+     * when the host or the relay does not take such messages (`webview.api`),
+     * so the caller falls back to what it did before.
+     */
+    static boolean frame(Context context, int id, String type, JSONObject header, byte[] body) {
+        Bundle extras = new Bundle();
+        extras.putString("t", type);
+        if (header != null) extras.putString("header", header.toString());
+        if (body != null) extras.putByteArray("body", body);
+        return call(context, "frame", id, extras) != null;
+    }
+
+    /**
+     * A message of type `type` about the application as a whole. With
+     * `wait`, the header of the host's answer; null without a host that takes
+     * it, without an answer in time, or without `wait`.
+     */
+    static JSONObject appFrame(Context context, String type, JSONObject header, boolean wait) {
+        Bundle extras = new Bundle();
+        extras.putString("t", type);
+        if (header != null) extras.putString("header", header.toString());
+        extras.putBoolean("wait", wait);
+        Bundle answer = call(context, "appframe", extras);
+        if (answer == null || !wait) return null;
+        try {
+            return new JSONObject(answer.getString("header", "{}"));
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
+    /** A JSON object of fields, for a message's header. */
+    static JSONObject fields(Object... pairs) {
+        JSONObject header = new JSONObject();
+        try {
+            for (int i = 0; i + 1 < pairs.length; i += 2) header.put((String) pairs[i], pairs[i + 1]);
+        } catch (JSONException e) {
+            throw new IllegalArgumentException(e);
+        }
+        return header;
     }
 }

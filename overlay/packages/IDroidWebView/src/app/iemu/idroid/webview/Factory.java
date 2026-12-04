@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package app.iemu.idroid.webview;
 
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -29,11 +30,10 @@ public final class Factory implements WebViewFactoryProvider {
 
     private final WebViewDelegate mDelegate;
     private final CookieManager mCookies;
-    private final GeolocationPermissions mGeolocation = new GeolocationPermissions();
-    private final WebStorage mStorage = new WebStorage();
+    private final GeolocationPermissions mGeolocation;
+    private final WebStorage mStorage;
     private final TracingController mTracing = new BaseTracingController();
-    private final ServiceWorkerController mWorkers = new BaseServiceWorkerController();
-    private final WebViewDatabase mDatabase = new BaseWebViewDatabase();
+    private final ServiceWorkerController mWorkers = new Workers();
 
     private final Statics mStatics = new Statics() {
         @Override
@@ -50,7 +50,9 @@ public final class Factory implements WebViewFactoryProvider {
         public void freeMemoryForTests() {}
 
         @Override
-        public void setWebContentsDebuggingEnabled(boolean enable) {}
+        public void setWebContentsDebuggingEnabled(boolean enable) {
+            Provider.setDebugging(enable);
+        }
 
         @Override
         public void clearClientCertPreferences(Runnable onCleared) {
@@ -63,6 +65,12 @@ public final class Factory implements WebViewFactoryProvider {
         @Override
         public Uri[] parseFileChooserResult(int resultCode, Intent intent) {
             if (intent == null || resultCode != android.app.Activity.RESULT_OK) return null;
+            ClipData clip = intent.getClipData();
+            if (clip != null && clip.getItemCount() > 0) {
+                Uri[] uris = new Uri[clip.getItemCount()];
+                for (int i = 0; i < uris.length; i++) uris[i] = clip.getItemAt(i).getUri();
+                return uris;
+            }
             Uri data = intent.getData();
             return data == null ? null : new Uri[] {data};
         }
@@ -86,6 +94,8 @@ public final class Factory implements WebViewFactoryProvider {
     public Factory(WebViewDelegate delegate) {
         mDelegate = delegate;
         mCookies = new Cookies(delegate);
+        mGeolocation = new Geolocation(delegate);
+        mStorage = new Storage(delegate);
     }
 
     @Override
@@ -135,7 +145,7 @@ public final class Factory implements WebViewFactoryProvider {
 
     @Override
     public WebViewDatabase getWebViewDatabase(Context context) {
-        return mDatabase;
+        return Database.get(context);
     }
 
     @Override
