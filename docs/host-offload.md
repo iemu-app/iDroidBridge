@@ -19,6 +19,50 @@ guest 只留 Android 框架的介面（provider、service、HAL 的形狀），�
 | 文字轉語音 | AVSpeechSynthesizer（系統語音） | `app.iemu.idroid.host` 的 TTS 引擎 `HostSpeech` |
 | 簡訊、電話、郵件連結 | UIApplication.open | `app.iemu.idroid.host` 的 `LinkActivity` |
 
+## 盤點（2026-12-05，以 r89 量測）
+
+每個留在 guest 的元件付三份成本：guest 的硬碟（解壓後）、guest 的記憶體（開機後 60 秒的 PSS），以及 iOS 端 AoT 包裡它的翻譯（原生程式約放大 5–7 倍，Java 的 oat 約 2–3 倍；AoT 包共 947 MB，Java 佔 627 MB，原生佔 468 MB）。甲＝在 iOS 端自己實作或從原始碼重新編譯，乙＝直接接 iOS 元件。
+
+| 元件 | 做法 | guest 硬碟 | guest 記憶體 | AoT | 功能 | 排程 |
+|---|---|---|---|---|---|---|
+| Mesa：Virgl GL 驅動（`venus_gallium_dri.so`）與 Venus Vulkan 驅動（`vulkan.virtio.so`） | 甲：路線 B 原始碼重編 | 不變 | 不變 | 54 MB | 不變，變快；體積不一定變小 | 進行中 |
+| 軟體編解碼（VP8／VP9／AV1／Opus／FLAC 等，`media.swcodec`） | 甲：host 編 libvpx、dav1d、libopus | 12 MB | 17 MB | 31 MB | 不變，變快 | 待排 |
+| 金鑰（keystore2、KeyMint、Gatekeeper） | 甲：Cuttlefish `secure_env` 重新編譯，Secure Enclave 包金鑰 | 小 | 18 MB | 25 MB | 不變，開機少約 0.6 秒 | 1.1（可提前） |
+| 網路（NetworkStack、netd、wpa_supplicant、Wi-Fi HAL 與服務） | 甲：網路 shim | 25–40 MB | 49 MB | 33 MB | app 看到的 API 不變 | 1.0.1 |
+| 推播的長連線（microG 的 MCS） | 甲：iOS 端的 GCM client | — | microG 常駐的部分 | — | 背景要靠中繼 | 1.0.1 |
+| AdServices 與電話的開機映像（`boot-framework-adservices`、`boot-telephony-common` 等） | 只編譯開機用到的方法 | 36 MB | — | 91 MB | 不變；開機要 A/B | r91 |
+| libhwui（含 Skia） | 甲：路線 B，與 Mesa、bionic 字串函式、scudo 一起編 | 不變 | 不變 | 49 MB | 不變，變快 | Mesa 之後 |
+| SurfaceFlinger 與 libbinder、libgui、librenderengine | 甲：路線 B，整組一起編 | 不變 | 不變 | 44 MB 以上 | 不變 | 之後 |
+| libart | 路線 C（手寫組語、SIGSEGV 檢查、userfaultfd GC 不適合 B） | — | — | 52 MB | — | 長期 |
+| Java（SystemUI、services、framework…） | 路線 C | 數百 MB | — | 627 MB | — | 長期 |
+| TalkBack | 乙：VoiceOver 讀 Android 的無障礙樹，TalkBack 移除 | 100 MB | 開啟時才有 | — | 少數直接檢查 TalkBack 套件的 app 看得出差別 | 與橋接同一版 |
+| 列印 | 乙：AirPrint | 小 | 15 MB | — | 非 AirPrint 印表機、進階印表機能力 | 之後 |
+| 下載（DownloadProvider） | 乙：URLSession 背景下載 | — | 25 MB（與其他共用程序） | — | 見下方 | 1.0.1 |
+| 鬧鐘 | 乙：AlarmKit | — | — | — | 只對應 `setAlarmClock`，沒有 app 自己的響鈴畫面 | 1.0.1 |
+| 選檔案（SAF） | 乙：iOS 檔案選擇器，授權由 guest 記錄 | — | 15 MB | — | 與 Android 的選擇器並存 | 之後 |
+| 聯絡人、行事曆 | 乙：Contacts、EventKit，當作唯讀帳號 | — | 22 MB | — | 寫入對不上 | 之後 |
+| 文字辨識（ext.services） | 乙：NSDataDetector、NaturalLanguage；通知排序與智慧回覆關掉 | 10 MB | 21 MB | — | 辨識種類較少 | 之後 |
+| 語音辨識、拼字檢查 | 乙：SpeechAnalyzer、UITextChecker | — | — | — | 拼字沒有文法建議 | 之後 |
+| 密碼、通行金鑰 | 乙 | — | — | — | iOS 只給 iDroid 自己網域的帳密，幾乎做不成 | 不做 |
+| Health Connect | 乙：HealthKit | 6 MB | — | — | 權限只能給整個 iDroid | 之後 |
+| 開機後常駐不退的 Java 程序（Settings、PermissionController、photopicker、statementservice、KeyChain、SimpleDeviceConfig） | 開機不叫起、用完收掉、iDroid 進背景前收掉 | — | 137 MB | — | 下次用到要冷啟動 | r91 |
+| 音訊 APEX 裡的 sound eraser 效果（TFLite 模型） | 砍 | 45 MB | — | — | 少數明確使用它的 app | r91 |
+| gpuservice、vim、bash、simpleperf、curl、bpftool、mkfs.erofs | 砍 | 約 32 MB | 2 MB | — | 只影響 `adb shell` 使用者與 GPU 統計 | r91 |
+| RenderScript 編譯器（libLLVM_android、libbcc、bcc、ld.mc） | 砍 | 約 8 MB（壓縮後） | — | — | 自訂 RenderScript kernel 的舊 app 會失敗；內建效果照常 | r91（待確認） |
+| gfxstream 的 GLES 編碼器（`libGLESv2_enc` 等，Cuttlefish 帶入、用不到） | 砍 | 約 2 MB | — | — | 無 | 之後 |
+| statsd | 待查 system_server 少了它會不會出錯 | — | 3 MB | 13 MB | — | 待查 |
+| storaged | 保留：StorageManagerService 設定儲存時呼叫它而不檢查 null | — | 1.5 MB | — | — | — |
+| 簡訊、電話 | 乙：`sms:`、`tel:` 連結交給 iOS；Android 的簡訊堆疊已移除（r67） | — | — | — | iOS 不讓 app 收發簡訊 | 已做 |
+
+### 乙的語意落差
+
+- **通知**：只鏡像標題、內文、圖示、分組，點開與清除雙向同步。對不上的：常駐與進度通知（iOS 只有即時動態，最長 8 小時）、自訂版面、按鈕與直接回覆（guest 被暫停時無法執行，只能先打開 iDroid）、每個頻道的設定（iOS 只有 iDroid 一組）、每個 app 的數字徽章、定時消失。最大的落差是 iDroid 被暫停時 Android 不會產生通知，要靠推播中繼。
+- **下載**：URLSession 在 iDroid 被暫停甚至結束時都會繼續，網路類型限制可以對應。對不上的：只在充電或閒置時下載、使用者從 iOS 滑掉 iDroid 時下載會被取消、完成的檔案要等 guest 下次執行才交給 app、沒有進度通知。只有用 DownloadManager 的 app 受惠。
+
+### 共用資料夾的鎖（基礎建設）
+
+host 要寫 guest 的檔案時才需要：darwinfs 把 guest 的檔案鎖轉成 host 端的總鎖（guest 程序之間仍由 guest kernel 仲裁，因為整個 iDroid 是 iOS 上的一個程序，Darwin 沒有以開檔為單位的 POSIX 鎖）；host 持鎖時 guest 的 `open` 照 Linux lease 的語意等待（`O_NONBLOCK` 時回 `EWOULDBLOCK`），放鎖時讓 guest 丟掉那個檔的快取；和「檔案」app 等其他 iOS app 則用 `NSFilePresenter` 協調。SQLite 的 WAL 資料庫仍然不能共用，因為它靠 mmap 的共享記憶體協調。
+
 ## 推播（FCM），1.0.1
 
 - **iOS 端**：做 device check-in，維持 MCS 長連線（`mtalk.google.com:5228`），收下訊息、回 ack。協定照 Chromium 的 GCM client（BSD）重新實作，不搬 microG 的程式碼。
