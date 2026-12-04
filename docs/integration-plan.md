@@ -24,7 +24,8 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 | 映像 | 精簡預裝 app；release 記錄本倉庫的版本（GPL 對應原始碼） |
 | 產品 | 品牌：app 名稱、圖示、bundle ID |
 | 效能 | host 層級 AoT：系統映像裡的熱門原生程式碼（libc、libart、libhwui、Mesa、boot oat 等）在 Mac 上預先改寫成 iOS 原生碼，簽進 app。自 r51 起用上游 Andarium 1.1 的改寫器（Python 直接改寫 A64，單元翻譯器已移除，見 `aot.md` 的「路線決定」） |
-| 精簡（2026-12-05 決定） | 開機後常駐不退的系統 app（Settings、PermissionController、photopicker、statementservice、KeyChain、SimpleDeviceConfig）開機時不叫起、用完收掉、iDroid 進背景前收掉；拿掉音訊 APEX 裡的 sound eraser 效果（45 MB）；拿掉 gpuservice；AdServices 與電話相關的開機映像只編譯開機用到的方法。開發工具（vim、bash、simpleperf 等）與 storaged 保留 |
+| 精簡（2026-12-05 決定） | 開機後常駐不退的系統 app（Settings、PermissionController、photopicker、statementservice、KeyChain、SimpleDeviceConfig）開機時不叫起、用完收掉、iDroid 進背景前收掉；拿掉音訊 APEX 裡的 sound eraser 效果（45 MB）；拿掉 gpuservice；拿掉 RenderScript 的執行期編譯器（libLLVM_android、libbcc、bcc、ld.mc，內建效果照常）與用不到的 gfxstream GLES 編碼器；AdServices 與電話相關的開機映像只編譯開機用到的方法。開發工具（vim、bash、simpleperf 等）與 storaged 保留 |
+| 主機服務（2026-12-05 加入） | 網路 shim（原排 1.0.1，見 `host-offload.md`）；拼字檢查交給 iOS 的 UITextChecker |
 | 無障礙（2026-12-05 決定） | VoiceOver 橋接：IDroidHost 的無障礙服務把 Android 的無障礙樹交給 host，VoiceOver（以及語音控制、切換控制、全面鍵盤操作）直接讀寫 Android；映像拿掉 TalkBack |
 | 驗證 | app 寫入自己的 `Android/data`、`Android/obb`（✅ Simulator：r34，`/sdcard` 與 `/data` 都是 darwinfs，檔案出現在「檔案」app，擁有者與 SELinux 標籤以 xattr 保存）；實機測試 |
 
@@ -34,7 +35,6 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 
 1.0.1（設計見 `host-offload.md`）：
 - 推播由 iOS 端維持 FCM 連線，`app.iemu.idroid.host` 把訊息送給 app；microG 只在 app 註冊推播時啟動。
-- 網路 shim：拿掉 netd、wpa_supplicant、Wi-Fi HAL、VPN、captive portal 與 PAC，Android 看到一個由 host 決定狀態的網路；保留每個 app 的 INTERNET 權限與 DNS。
 
 1.1：
 - 自有 kernel 取代 UML，App Store 上架。
