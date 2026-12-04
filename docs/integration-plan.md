@@ -101,6 +101,7 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 | 全螢幕影片的 iOS 子母畫面 | ✅ Mac | 採方案 B（`docs/pip.md`）：composer 認出硬解的影片圖層交給 iOS 直接顯示（前景省 GPU 合成），背景時 guest 進入「只有影片」模式、hwui 停止繪圖、host GPU 閘門停泊，子母畫面用解碼器的畫面；5 個階段；階段 1（影子辨識）✅ Mac：98.9% 的影片圖層對到解碼畫面；階段 2（前景由 iOS 顯示影片圖層）✅ Mac（r36）：iOS 的影片 view 顯示解碼器的畫面，位置與 SurfaceView 一致；實機看 DeviceChecker「iOS 顯示的影片」；階段 3（正在播放）✅ Mac（r39；r40 起 IDroidHost 自己取得通知監聽權限，沒有權限的舊資料也能用；r41 起重新取得權限後會再註冊）；階段 4（背景子母畫面）✅ Mac（r39，強制走 hold 路徑：hold 期間影片約 24–25 fps、每一幀都顯示）；iOS 收回 GPU 之後的行為只能實機看 DeviceChecker「子母畫面」 |
 | 通知 | ✅ Mac／🟡 iOS | 本機通知交給 UNUserNotificationCenter（前景也顯示），點通知打開 app；推播需要伺服器把 FCM 轉成 APNs |
 | 震動 | ✅ Mac／🟡 iOS | vendor Vibrator HAL（Andarium 1.1 合併後改用上游的 HAL）經 vsock 5557 交給 Andarium，Core Haptics 播放時長、強度與 6 種預設效果；沒有 Taptic Engine 的裝置不連線 |
+| ADB 金鑰：Andarium 的設定列出、加入、移除 guest 信任的電腦 | 🟡 r90 | 以 `/data/misc/adb/adb_keys` 為準（Kernarium 的 frameworks/base adb topic），IDroidHost 以 `adb.keys` 經 framework 的 adb 服務增刪；在 Android 對話框選「一律允許」的電腦也列出，Android 讓它過期時從清單消失；guest 執行中才能改；只在 USB 偵錯開著時有效 |
 | 背景執行 | ⚪ | Andarium 在背景時 iOS 會暫停 guest；背景音訊與 Now Playing |
 | 文字轉語音、語音辨識、列印、生物辨識 | ⚪ | |
 
