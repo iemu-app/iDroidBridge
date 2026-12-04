@@ -98,11 +98,13 @@ public final class WebViewRelay extends ContentProvider {
             "webview.port.post", "webview.port.close", "webview.scrollto", "webview.edges", "webview.auth.answer",
             "webview.ssl.answer", "webview.ssl.clear", "webview.find", "webview.find.next", "webview.find.clear",
             "webview.print", "webview.window.adopt", "webview.window.decline", "webview.longpress.answer",
-            "webview.cookies.watch", "webview.cookie.set", "webview.cookies.remove"));
+            "webview.cookies.watch", "webview.cookie.set", "webview.cookies.remove", "webview.intercept"));
     /** The largest body of a passed frame that is queued for the host without waiting. */
     private static final int FRAME_QUEUED = 64 * 1024;
     /** How long an application's question to the host (`appframe` with `wait`) waits for the answer. */
     private static final long APP_FRAME_TIMEOUT_MS = 10000;
+    /** The page loads a URL through the device's proxy (onLoadResource). */
+    static final int RESOURCE = 25;
 
     /** Region ids of WebViews, above those test applications use. */
     private static final AtomicInteger sNextId = new AtomicInteger(0x10000);
@@ -346,6 +348,14 @@ public final class WebViewRelay extends ContentProvider {
                 case "scrollto":
                     link.send(Frame.header("webview.scrollto").put("id", id).put("x", in.getDouble("x"))
                             .put("y", in.getDouble("y")), null);
+                    break;
+                case "intercept":
+                    // Whether the client answers requests: the device's proxy then asks it about each.
+                    if (!link.offers("webview.proxy")) return null;
+                    link.send(Frame.header("webview.intercept").put("id", id)
+                            .put("requests", in.getBoolean("requests"))
+                            .put("resources", in.getBoolean("resources")), null);
+                    out.putBoolean("proxy", true);
                     break;
                 case "edges":
                     if (!link.offers("webview.edges")) return null;
@@ -699,6 +709,11 @@ public final class WebViewRelay extends ContentProvider {
                 data.putString("url", header.optString("url"));
                 data.putBoolean("gesture", header.optBoolean("gesture"));
                 data.putBoolean("redirect", header.optBoolean("redirect"));
+                break;
+            case "webview.resource":
+                what = RESOURCE;
+                id = header.optInt("id", -1);
+                data.putString("url", header.optString("url"));
                 break;
             default:
                 // The newer reports (`webview.api`) about a view go to its application as they are.

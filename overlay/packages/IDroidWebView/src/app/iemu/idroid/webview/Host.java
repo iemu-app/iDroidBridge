@@ -49,6 +49,7 @@ final class Host {
      * relay that offer `webview.api` send them.
      */
     static final int FRAME = 24;
+    static final int RESOURCE = 25;
 
     private Host() {}
 

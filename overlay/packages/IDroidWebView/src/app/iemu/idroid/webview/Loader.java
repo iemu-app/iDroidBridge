@@ -29,7 +29,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Answers the device's requests for the URLs the guest serves (Local). The
+ * Answers the device's requests for the URLs the guest serves (Local), and
+ * its proxy's questions about a page's http: and https: requests
+ * (Interception), which only the client answers. The
  * application's WebViewClient.shouldInterceptRequest comes first, as
  * Android's WebView asks it about every request; without its answer come the
  * application's assets and resources, its files and content providers when
@@ -93,6 +95,34 @@ final class Loader {
                 if (response == null) response = builtIn(owner, url, method, headers);
                 if (response == null) {
                     end(owner, request, true);
+                } else {
+                    answer(owner, request, response);
+                }
+            } catch (IOException | RuntimeException e) {
+                Log.w(Host.TAG, "a page's request for " + url + ": " + e);
+                end(owner, request, true);
+            } finally {
+                sActive.remove(request);
+                sCancelled.remove(request);
+            }
+        });
+    }
+
+    /**
+     * Answers the device's proxy about `request` for `url`, an http: or
+     * https: URL of a page (Interception): the client's response, or an end
+     * without one, which leaves the request to the network.
+     */
+    static void serveProxied(Owner owner, int request, String url, String method, Map<String, String> headers,
+            boolean mainFrame) {
+        sActive.add(request);
+        sThreads.execute(() -> {
+            try {
+                WebViewClient client = owner.client();
+                WebResourceResponse response = client == null ? null
+                        : client.shouldInterceptRequest(owner.view(), new Request(url, mainFrame, method, headers));
+                if (response == null) {
+                    end(owner, request, false);
                 } else {
                     answer(owner, request, response);
                 }

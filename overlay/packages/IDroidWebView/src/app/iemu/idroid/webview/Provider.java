@@ -138,6 +138,8 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     private InvocationHandler mCompat;
     /** The WebView's message channels. */
     private final Ports mPorts = new Ports(this::call);
+    /** Whether the client answers the pages' requests, through the device's proxy. */
+    private final Interception mInterception = new Interception(this::ask);
     /** Where the back gesture starts, as the device hears it. */
     private final BackBands mBackBands;
     /** Where the page is scrolled and how large it is, as last reported, in the device's points:
@@ -311,6 +313,13 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
         sendOptions();
     }
 
+    /** A call about this WebView with the relay's answer; null without one. */
+    private Bundle ask(String method, Bundle extras) {
+        if (mId < 0) return null;
+        extras.putInt("id", mId);
+        return Host.call(mContext, method, extras);
+    }
+
     private void sendSettings() {
         Bundle extras = new Bundle();
         extras.putBoolean("js", mSettings.javaScript());
@@ -418,7 +427,7 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
             return;
         }
         WebViewClient client = mClient;
-        if (!Local.isWeb(url) || !intercepts(client)) {
+        if (!Local.isWeb(url) || !intercepts(client) || mInterception.proxied()) {
             load(url, additionalHttpHeaders);
             return;
         }
@@ -691,6 +700,7 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
     @Override
     public void setWebViewClient(WebViewClient client) {
         mClient = client;
+        mInterception.update(client);
     }
 
     @Override
@@ -1406,6 +1416,7 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
                 sendInitialScale();
                 mInjection.resend();
                 mBackBands.resend();
+                mInterception.resend();
                 if (mUrl != null && !mUrl.isEmpty()) loadUrl(mUrl);
                 break;
             case Host.INVOKE: {
@@ -1426,7 +1437,14 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
                 Map<String, String> headers = new HashMap<>();
                 Bundle given = data.getBundle("headers");
                 if (given != null) for (String name : given.keySet()) headers.put(name, given.getString(name));
-                Loader.serve(mLoaderOwner, data.getInt("req"), Local.guest(data.getString("url")),
+                String reported = data.getString("url");
+                if (!Local.isServed(reported)) {
+                    // The device's proxy asks about a page's http: or https: request.
+                    Loader.serveProxied(mLoaderOwner, data.getInt("req"), reported, data.getString("method", "GET"),
+                            headers, data.getBoolean("main"));
+                    break;
+                }
+                Loader.serve(mLoaderOwner, data.getInt("req"), Local.guest(reported),
                         data.getString("method", "GET"), headers, data.getBoolean("main"));
                 break;
             }
@@ -1536,6 +1554,9 @@ final class Provider implements WebViewProvider, WebViewProvider.ViewDelegate,
                 call("longpressanswer", extras);
                 break;
             }
+            case Host.RESOURCE:
+                if (mClient != null) mClient.onLoadResource(mWebView, data.getString("url"));
+                break;
             default:
                 return false;
         }
