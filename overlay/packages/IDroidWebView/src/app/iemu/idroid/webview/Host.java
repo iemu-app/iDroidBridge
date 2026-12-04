@@ -41,6 +41,7 @@ final class Host {
     static final int WINDOW = 21;
     static final int CLOSE = 22;
     static final int LONG_PRESS = 23;
+    static final int RESOURCE = 24;
 
     private Host() {}
 
