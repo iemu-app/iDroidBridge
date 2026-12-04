@@ -24,6 +24,8 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 | 映像 | 精簡預裝 app；release 記錄本倉庫的版本（GPL 對應原始碼） |
 | 產品 | 品牌：app 名稱、圖示、bundle ID |
 | 效能 | host 層級 AoT：系統映像裡的熱門原生程式碼（libc、libart、libhwui、Mesa、boot oat 等）在 Mac 上預先改寫成 iOS 原生碼，簽進 app。自 r51 起用上游 Andarium 1.1 的改寫器（Python 直接改寫 A64，單元翻譯器已移除，見 `aot.md` 的「路線決定」） |
+| 精簡（2026-12-05 決定） | 開機後常駐不退的系統 app（Settings、PermissionController、photopicker、statementservice、KeyChain、SimpleDeviceConfig）開機時不叫起、用完收掉、iDroid 進背景前收掉；拿掉音訊 APEX 裡的 sound eraser 效果（45 MB）；拿掉 gpuservice；AdServices 與電話相關的開機映像只編譯開機用到的方法。開發工具（vim、bash、simpleperf 等）與 storaged 保留 |
+| 無障礙（2026-12-05 決定） | VoiceOver 橋接：IDroidHost 的無障礙服務把 Android 的無障礙樹交給 host，VoiceOver（以及語音控制、切換控制、全面鍵盤操作）直接讀寫 Android；映像拿掉 TalkBack |
 | 驗證 | app 寫入自己的 `Android/data`、`Android/obb`（✅ Simulator：r34，`/sdcard` 與 `/data` 都是 darwinfs，檔案出現在「檔案」app，擁有者與 SELinux 標籤以 xattr 保存）；實機測試 |
 
 不做：
@@ -38,6 +40,7 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 - 自有 kernel 取代 UML，App Store 上架。
 - iphotofs。
 - WebView 的 WB3（網頁上的手勢與巢狀捲動：下拉更新、收合工具列）與 WB4（`draw()`／`capturePicture()`、透明背景、無障礙與自動填入），2026-12-04 決定。
+- Java 與 libart 編成 iOS 原生碼（`host-offload.md` 的路線 C），2026-12-05 決定。
 - 安全基礎設施：KeyMint、Gatekeeper 移到 host，以 Secure Enclave 與鑰匙圈為根；guest 有 root 也讀不到金鑰、偽造不了認證權杖；使用者可以匯入自己的金鑰、把金鑰認證接到自己的 PKI（設計見 `keystore.md`）。不做外流 keybox。
 
 ## 架構
@@ -182,7 +185,7 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 ## 近期順序
 
 1. 使用者以 IPA 25（r89）與 IPA 26（r90）實機測試，依結果修正。
-2. 1.0 剩下的：影片硬體解碼與子母畫面的實機驗證、`/sdcard` 在「檔案」app 裡的變更觸發重新索引、DeviceChecker 補齊只能實機驗的項目；開機時間與大小往 Twoyi 靠。
+2. 1.0 剩下的：r91 的精簡（常駐的系統 app、sound eraser、gpuservice、AdServices 與電話的開機映像）；VoiceOver 橋接與拿掉 TalkBack；影片硬體解碼與子母畫面的實機驗證、`/sdcard` 在「檔案」app 裡的變更觸發重新索引、DeviceChecker 補齊只能實機驗的項目；開機時間與大小往 Twoyi 靠。
 3. 1.0 發佈（側載版）。
 4. 1.0.1：推播、網路 shim。
 5. 1.1：自有 kernel 與 App Store 上架、iphotofs、KeyStore、WebView WB3／WB4。KernelSU 放最後。
