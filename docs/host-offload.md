@@ -1,6 +1,6 @@
 # 把工作移到 iOS（host offload）
 
-狀態：規劃（2026-11-28）。推播與網路 shim 排在 1.0.1。
+狀態：規劃（2026-11-28）。推播排在 1.0.1，網路 shim 排在 1.0（2026-12-05）。
 
 guest 只留 Android 框架的介面（provider、service、HAL 的形狀），實際的工作由 iOS 做，結果經主機服務（vsock 5562，`../protocol/host-services.md`）交給 guest。guest 少跑一個程序，就少一份開機 CPU 和記憶體，iOS 的實作通常也比 guest 裡的好（硬體加速、系統的語音與地圖、背景執行）。
 
@@ -28,7 +28,7 @@ guest 只留 Android 框架的介面（provider、service、HAL 的形狀），�
 | Mesa：Virgl GL 驅動（`venus_gallium_dri.so`）與 Venus Vulkan 驅動（`vulkan.virtio.so`） | 甲：路線 B 原始碼重編，仍走 virtio-gpu | 不變 | 不變 | 54 MB | 不變，變快；體積不一定變小 | 中高：Mesa 本身的互動面窄（loader 的進入點、libc 與 libdrm 的呼叫、TLS 裡的 GL context、和 host 共用的 ring），難在第一次建好路線 B 的建置流程、編譯器與執行環境；約 2–4 週 | 進行中 |
 | 軟體編解碼（VP8／VP9／AV1／Opus／FLAC 等，`media.swcodec`） | 甲：host 編 libvpx、dav1d、libopus | 12 MB | 17 MB | 31 MB | 不變，變快 | 中：guest 端沿用 Codec2 HAL 交給 host 的做法（H.264／HEVC／AAC 已是），host 端移植這些函式庫；約 1–2 週 | 待排 |
 | 金鑰（keystore2、KeyMint、Gatekeeper） | 甲：Cuttlefish `secure_env` 重新編譯，Secure Enclave 包金鑰 | 小 | 18 MB | 25 MB | 不變，開機少約 0.6 秒 | 高：安全敏感、既有 guest 的金鑰要搬移或重建、vsock 上的 RPC binder；約 2–4 週 | 1.1 |
-| 網路（NetworkStack、netd、wpa_supplicant、Wi-Fi HAL 與服務） | 甲：網路 shim | 25–40 MB | 49 MB | 33 MB | app 看到的 API 不變 | 高：ConnectivityService 的 NetworkAgent、DNS 代理、每個 app 的 INTERNET 權限、WifiManager 的回報、VPN；約 2–4 週 | 1.0.1 |
+| 網路（NetworkStack、netd、wpa_supplicant、Wi-Fi HAL 與服務） | 甲：網路 shim | 25–40 MB | 49 MB | 33 MB | app 看到的 API 不變 | 高：ConnectivityService 的 NetworkAgent、DNS 代理、每個 app 的 INTERNET 權限、WifiManager 的回報、VPN；約 2–4 週 | 1.0 |
 | 推播的長連線（microG 的 MCS） | 甲：iOS 端的 GCM client | — | microG 常駐的部分 | — | 背景要靠中繼 | 中高：重寫 MCS 協定、和 microG 的 check-in 交接；背景另需自架中繼；約 2–3 週 | 1.0.1 |
 | AdServices 與電話的開機映像（`boot-framework-adservices`、`boot-telephony-common` 等） | 只編譯開機用到的方法 | 36 MB | — | 91 MB | 不變；開機要 A/B | 中：由 AoT 的覆蓋清單產生開機映像的 profile，改用 speed-profile；約 2–4 天 | 1.0 |
 | 選檔案（SAF） | 甲：host 原生的選擇畫面直接讀 /sdcard，guest 端以 IDroidHost 回傳授權，內容仍由 ExternalStorageProvider 提供；iCloud Drive 等 iOS 來源走系統選擇器 | DocumentsUI 9 MB | 選檔時的程序 | — | 選資料夾、長期授權、新建、多選、MIME 篩選都照 Android；其他 Android app 提供的檔案來源要另外列給 host | 中：約 1–2 週；拿掉 DocumentsUI 也會拿掉 Android 桌面上的「檔案」，由 host 的檔案瀏覽器取代 | 待排 |
@@ -43,15 +43,15 @@ guest 只留 Android 框架的介面（provider、service、HAL 的形狀），�
 | 聯絡人、行事曆 | 乙：Contacts、EventKit，當作唯讀帳號 | — | 22 MB | — | 寫入對不上 | 中高：資料模型對應與變更追蹤；約 2 週 | 之後 |
 | 文字辨識（ext.services） | 乙：NSDataDetector、NaturalLanguage；通知排序與智慧回覆關掉 | 10 MB | 21 MB | — | 辨識種類較少 | 低中：約 3–5 天 | 之後 |
 | 語音辨識 | 乙：SpeechAnalyzer | — | — | — | 大致對應 | 中：約 1 週 | 之後 |
-| 拼字檢查 | 乙：UITextChecker | — | — | — | 沒有文法建議 | 低：約 2–3 天 | 之後 |
+| 拼字檢查 | 乙：UITextChecker | — | — | — | 沒有文法建議 | 低：約 2–3 天 | 1.0 |
 | 密碼、通行金鑰 | 乙 | — | — | — | iOS 只給 iDroid 自己網域的帳密，幾乎做不成 | — | 不做 |
 | Health Connect | 乙：HealthKit | 6 MB | — | — | 權限只能給整個 iDroid | 高 | 1.1 以後 |
 | 開機後常駐不退的 Java 程序（Settings、PermissionController、photopicker、statementservice、KeyChain、SimpleDeviceConfig） | 開機不叫起、用完收掉、iDroid 進背景前收掉 | — | 137 MB | — | 下次用到要冷啟動 | 中：逐一找出開機觸發點，回收腳本改成長期運作，host 進背景時通知 guest；約 3–5 天加 A/B | 1.0 |
 | 音訊 APEX 裡的 sound eraser 效果（TFLite 模型） | 砍 | 45 MB | — | — | 少數明確使用它的 app | 低：約 1–2 天 | 1.0 |
 | gpuservice | 砍 | 2.3 MB | 2 MB | — | GPU 統計、`dumpsys gpu`、開發者選項的 ANGLE 開關 | 低：約 1 天 | 1.0 |
 | 開發工具（vim、bash、simpleperf、curl、bpftool、mkfs.erofs） | 保留（2026-12-05 決定） | 約 30 MB | — | — | — | — | — |
-| RenderScript 編譯器（libLLVM_android、libbcc、bcc、ld.mc） | 砍 | 約 8 MB（壓縮後） | — | — | 自訂 RenderScript kernel 的舊 app 會失敗；內建效果照常 | 低 | 待決定 |
-| gfxstream 的 GLES 編碼器（`libGLESv2_enc` 等，Cuttlefish 帶入、用不到） | 砍 | 約 2 MB | — | — | 無 | 低 | 之後 |
+| RenderScript 編譯器（libLLVM_android、libbcc、bcc、ld.mc） | 砍 | 約 8 MB（壓縮後） | — | — | 自訂 RenderScript kernel 的舊 app 會失敗；內建效果照常 | 低 | 1.0 |
+| gfxstream 的 GLES 編碼器（`libGLESv2_enc` 等，Cuttlefish 帶入、用不到） | 砍 | 約 2 MB | — | — | 無 | 低 | 1.0 |
 | statsd | 待查 system_server 少了它會不會出錯 | — | 3 MB | 13 MB | — | 待查 | 待查 |
 | storaged | 保留：StorageManagerService 設定儲存時呼叫它而不檢查 null | — | 1.5 MB | — | — | — | — |
 | 簡訊、電話 | 乙：`sms:`、`tel:` 連結交給 iOS；Android 的簡訊堆疊已移除（r67） | — | — | — | iOS 不讓 app 收發簡訊 | — | 已做 |
@@ -78,7 +78,7 @@ host 要寫 guest 的檔案時才需要：darwinfs 把 guest 的檔案鎖轉成 
   - persistent ID 與選擇性 ack 的處理。
   - 只在前景時收、背景時改走中繼，兩者怎麼交接。
 
-## 網路 shim，1.0.1
+## 網路 shim，1.0
 
 guest 的連線本來就經 host sockets 由 iOS 路由，guest 裡的網路堆疊只需要讓 Android 框架與 app 看到一致的結果。
 
