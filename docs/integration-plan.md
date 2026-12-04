@@ -37,6 +37,7 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 1.1：
 - 自有 kernel 取代 UML，App Store 上架。
 - iphotofs。
+- WebView 的 WB3（網頁上的手勢與巢狀捲動：下拉更新、收合工具列）與 WB4（`draw()`／`capturePicture()`、透明背景、無障礙與自動填入），2026-12-04 決定。
 - 安全基礎設施：KeyMint、Gatekeeper 移到 host，以 Secure Enclave 與鑰匙圈為根；guest 有 root 也讀不到金鑰、偽造不了認證權杖；使用者可以匯入自己的金鑰、把金鑰認證接到自己的 PKI（設計見 `keystore.md`）。不做外流 keybox。
 
 ## 架構
@@ -103,7 +104,9 @@ iDroid 在 iOS 26 以上（Metal 4，A14／M1 以後）以 App Store 版本執�
 | 震動 | ✅ Mac／🟡 iOS | vendor Vibrator HAL（Andarium 1.1 合併後改用上游的 HAL）經 vsock 5557 交給 Andarium，Core Haptics 播放時長、強度與 6 種預設效果；沒有 Taptic Engine 的裝置不連線 |
 | ADB 金鑰：Andarium 的設定列出、加入、移除 guest 信任的電腦 | 🟡 r90 | 以 `/data/misc/adb/adb_keys` 為準（Kernarium 的 frameworks/base adb topic），IDroidHost 以 `adb.keys` 經 framework 的 adb 服務增刪；在 Android 對話框選「一律允許」的電腦也列出，Android 讓它過期時從清單消失；guest 執行中才能改；只在 USB 偵錯開著時有效 |
 | 背景執行 | ⚪ | Andarium 在背景時 iOS 會暫停 guest；背景音訊與 Now Playing |
-| 文字轉語音、語音辨識、列印、生物辨識 | ⚪ | |
+| 文字轉語音 | 🟡 | `HostSpeech` 是 Android 的 TTS 引擎：AVSpeechSynthesizer 合成，PCM 串流回 Android 自己的音訊路徑（主機服務 `speech`） |
+| 生物辨識 | ✅ Simulator | 指紋 HAL（vsock 5561）交給 iOS 的 Face ID／Touch ID |
+| 語音辨識、列印 | ⚪ | |
 
 ### 子母畫面
 
@@ -136,8 +139,8 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 |---|---|---|
 | W1 原生 layer | ✅ Mac／Simulator | drm_hwcomposer 把帶 KHOL id 的 sideband 層挖成透明洞、每幀經 virtio-gpu 私有 context 把位置送給 host；host 保留 alpha、在同一個 Core Animation 交易裡把 app 的 view 放在洞下、洞內的觸控交給該 view（runtime API 33）。Simulator 上以測試 app 確認：捲動時對齊、標題列與對話框（含變暗層）蓋在上面、洞內觸控給 iOS view、洞上的 Android 按鈕仍可按、離開 app 後移除；實機的 Metal 直接呈現路徑待測 |
 | W2 最小 provider | ✅ Simulator | `app.iemu.idroid.webview` 實作 WebViewFactoryProvider／WebViewProvider，經 IDroidHost 的 `WebViewRelay` 與主機服務 `webview` 交給 Andarium 的 `GuestWebViews`（每個 app 一份 WKWebsiteDataStore）。r23 起是預設 provider（清單放在 system_ext 的 overlay，蓋過 LineageOS 在 product 的清單）。Simulator 驗證：頁面在 WebView 的區域裡由 WKWebView 顯示、連結觸控、`shouldOverrideUrlLoading`（app 接手的連結不前往）、`onPageStarted`／`onPageFinished`（含標題）、`onReceivedTitle`、`evaluateJavascript`、Android 返回鍵回上一頁；HTML 頁以 `loadSimulatedRequest` 載入才會進上一頁清單 |
-| W3 完整 API | 🟡 | ✅ Simulator：JS interface（只有標了 `@JavascriptInterface` 的方法、在 JavaBridge 執行緒）、`CookieManager` 雙向；app 自己的檔案與 `shouldInterceptRequest`（`guest-` scheme 經 WKURLSchemeHandler 向 guest 要內容：`file:///android_asset/`、`android_res`、`content:`、WebViewAssetLoader／Capacitor／Cordova 式的自服務 origin）；`postUrl`、`saveState`／`restoreState`（`loadData` 的頁面超過 128K 字元不存）；AndroidX WebKit 的 glue（版本號 140）、`DOCUMENT_START_SCRIPT`、`WEB_MESSAGE_LISTENER`；超過 binder 交易大小（約 1 MiB）的值雙向分段（`IDroidPieces`；DuckDuckGo 1.6 MB 的隱私腳本因此能跑，GPC 生效）；`onPageStarted` 在新文件生效時才送。r33 ✅ Simulator：`createWebMessageChannel`／`postWebMessage`、`onConsoleMessage`、`onReceivedHttpError`（只有框架的文件）、捲動位置與大小（`getScrollY`、`canScrollVertically`、捲動監聽、`scrollTo`、`pageUp`／`pageDown`）、`onReceivedHttpAuthRequest`、`onReceivedSslError`、`getCertificate`、頁內搜尋、列印（iOS 排版成 PDF）、`onCreateWindow`／`onCloseWindow`、長按（`getHitTestResult`；app 沒處理才顯示 iOS 的選單）。r89 ✅ Simulator（Kernarium 的 WebView probe，`android-webview`）：下載交給 `DownloadListener`（附件、顯示不了的類型、`download` 屬性的連結）；頁面的對話框、相機與麥克風、位置先問 app（host services `webview.api`；裝置上的選擇為「關」時直接拒絕）；`doUpdateVisitedHistory`（含 `pushState` 與片段）、`onPageCommitVisible`、`onReceivedIcon`／`getFavicon`、`onReceivedTouchIconUrl`、`onScaleChanged`；`WebStorage`（依網站）、`WebViewDatabase` 的 HTTP 帳密、`ServiceWorkerController` 的設定；`onPause`／`pauseTimers` 暫停媒體、`clearHistory`、`clearCache`、`zoomBy`／`zoomIn`／`zoomOut`、`flingScroll`；AndroidX `GET_COOKIE_INFO`、`MUTE_AUDIO`；自服務 origin 的視窗、`guest-` scheme 主框架的 HTTP 錯誤。`guest-https` 頁面是 secure context（`crypto.subtle` 可用），但 Secure cookie 存不進去；頁面沒有 Service Worker。一般網站子資源的 `shouldInterceptRequest` 與 `onLoadResource`（client 覆寫時，app 的 data store 經 Andarium 的本機代理，代理拆開 TLS、逐一問 app，見 `webview.md`）🟡 待 r89 映像驗證。只能在裝置或手動驗證：檔案選擇、元素全螢幕、`onRenderProcessGone`、背景色、Safari 網頁檢閱器、雙指縮放的設定。缺：網頁上的手勢不經過 Android，外層的下拉更新、收合工具列不會動；`capturePicture`／`draw()` 截不到網頁；Android 的無障礙與自動填入看不到網頁欄位；`onJsBeforeUnload`；AndroidX `MULTI_PROFILE`、`WEB_MESSAGE_ARRAY_BUFFER`、`SHOULD_OVERRIDE_WITH_REDIRECTS` |
-| W4 收尾 | 🟡 | 映像不再帶 Chromium WebView（`PRODUCT_PACKAGES_EXCLUDE += webview`），provider 清單只剩 iDroid WebView；http(s) 連結、Custom Tabs 的啟動（就是 `ACTION_VIEW`）與 OAuth 已由「iOS 瀏覽器」交給 iOS |
+| W3 完整 API | ✅ Simulator | JS interface（只有標了 `@JavascriptInterface` 的方法、在 JavaBridge 執行緒）、`CookieManager` 雙向；app 自己的檔案與 `shouldInterceptRequest`（`guest-` scheme 經 WKURLSchemeHandler 向 guest 要內容：`file:///android_asset/`、`android_res`、`content:`、WebViewAssetLoader／Capacitor／Cordova 式的自服務 origin）；`postUrl`、`saveState`／`restoreState`（`loadData` 的頁面超過 128K 字元不存）；AndroidX WebKit 的 glue（版本號 140）、`DOCUMENT_START_SCRIPT`、`WEB_MESSAGE_LISTENER`；超過 binder 交易大小（約 1 MiB）的值雙向分段（`IDroidPieces`；DuckDuckGo 1.6 MB 的隱私腳本因此能跑，GPC 生效）；`onPageStarted` 在新文件生效時才送。r33 ✅ Simulator：`createWebMessageChannel`／`postWebMessage`、`onConsoleMessage`、`onReceivedHttpError`（只有框架的文件）、捲動位置與大小（`getScrollY`、`canScrollVertically`、捲動監聽、`scrollTo`、`pageUp`／`pageDown`）、`onReceivedHttpAuthRequest`、`onReceivedSslError`、`getCertificate`、頁內搜尋、列印（iOS 排版成 PDF）、`onCreateWindow`／`onCloseWindow`、長按（`getHitTestResult`；app 沒處理才顯示 iOS 的選單）。r89 ✅ Simulator（Kernarium 的 WebView probe，`android-webview`）：下載交給 `DownloadListener`（附件、顯示不了的類型、`download` 屬性的連結）；頁面的對話框、相機與麥克風、位置先問 app（host services `webview.api`；裝置上的選擇為「關」時直接拒絕）；`doUpdateVisitedHistory`（含 `pushState` 與片段）、`onPageCommitVisible`、`onReceivedIcon`／`getFavicon`、`onReceivedTouchIconUrl`、`onScaleChanged`；`WebStorage`（依網站）、`WebViewDatabase` 的 HTTP 帳密、`ServiceWorkerController` 的設定；`onPause`／`pauseTimers` 暫停媒體、`clearHistory`、`clearCache`、`zoomBy`／`zoomIn`／`zoomOut`、`flingScroll`；AndroidX `GET_COOKIE_INFO`、`MUTE_AUDIO`；自服務 origin 的視窗、`guest-` scheme 主框架的 HTTP 錯誤。`guest-https` 頁面是 secure context（`crypto.subtle` 可用），但 Secure cookie 存不進去；頁面沒有 Service Worker。一般網站子資源的 `shouldInterceptRequest` 與 `onLoadResource`（client 覆寫時，app 的 data store 經 Andarium 的本機代理，代理拆開 TLS、逐一問 app，見 `webview.md`）🟡 待 r89 映像驗證。只能在裝置或手動驗證：檔案選擇、元素全螢幕、`onRenderProcessGone`、背景色、Safari 網頁檢閱器、雙指縮放的設定。缺：網頁上的手勢不經過 Android，外層的下拉更新、收合工具列不會動；`capturePicture`／`draw()` 截不到網頁；Android 的無障礙與自動填入看不到網頁欄位；`onJsBeforeUnload`；AndroidX `MULTI_PROFILE`、`WEB_MESSAGE_ARRAY_BUFFER`、`SHOULD_OVERRIDE_WITH_REDIRECTS` | r89 補上 WB1：JS 對話框、選檔、相機與麥克風權限、全螢幕影片先交給 app 處理，載入進度、錯誤、HTTP 認證、SSL 錯誤等回呼與 AndroidX 功能；以及 WB2：一般網站的子資源經 host 的本機代理先問 app 的 `shouldInterceptRequest`（只對覆寫它的 app 開，代理金鑰每次開機產生、只在記憶體）。WebView probe 55 項通過、2 項不支援（`MULTI_PROFILE`、`WEB_MESSAGE_ARRAY_BUFFER`）；實機待 IPA 25 |
+| W4 收尾 | ✅ Simulator | 映像不再帶 Chromium WebView（`PRODUCT_PACKAGES_EXCLUDE += webview`），provider 清單只剩 iDroid WebView；http(s) 連結、Custom Tabs 的啟動（就是 `ACTION_VIEW`）與 OAuth 已由「iOS 瀏覽器」交給 iOS |；其餘（手勢與巢狀捲動、`draw()`、透明背景、無障礙與自動填入）移到 1.1 |
 
 ### 效能
 
@@ -161,9 +164,11 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 | release `idroid-r9`～`r11`（Simulator 測試找到的問題） | ✅ | fs6 kernel：host socket 的 accept 被訊號中斷時不再釋放 listener（切到背景再回來會當機）；照片選擇器的允許清單由 IDroidHost 守住（LineageOS 的 SimpleDeviceConfig 開機時寫入 Google 相簿）；照片 ID 改用 URL-safe Base64（PhotoKit 的 ID 有斜線，MediaProvider 拿去組路徑） |
 | release `idroid-r12`（剪貼簿貼上時才讀、照片進 iOS 相簿、移除 Glimpse） | ✅ | Mac 與 Simulator 全部通過 |
 | iOS runtime framework 重新打包為 ABI 30 | ✅ | runtime API 32（`android_host_data_path`） |
-| Andarium 接受新 release、iOS 實機測試 | 🟡 | 已接受 `idroid-r19`；Mac 上 57 項檢查、Simulator 上以 Andarium 為主機跑過檔案、照片匯出、背景切換、外觀、剪貼簿、照片選擇器、相機、分享、Quick Look、定位、AAC、分享進 Android、原生區塊與 r18→r19 升級（Simulator 的 hwui 改用 GL，因為它沒有 Vulkan）；AppStore 組態 IPA 交給使用者側載，清單只列實機項目，定位、通知、震動、AAC、ClearKey 由測試 app 在畫面上判定（`test-checklist-r19.md`） |
-| release `idroid-r51`（合併上游 Andarium 1.1：AoT、手把、觸覺、溫度、無障礙、快照；vsock 埠重新編號） | 🟡 | Mac 啟動器、Simulator（含大小寫敏感磁碟上 r49 → r51 升級）、Mac 上的 iDroid Emu 都驗證過；IPA（iDroid Emu 1.0 build 16）與 `test-checklist-r51.md` 交給使用者實測。已知：子母畫面持有期間約 19 fps（r41 為 24–25）；`/data` 在資料夾的 guest 暫不提供快照 |
-| release `idroid-r52`（開機加速第一輪：開機 receiver 與用不到的 daemon、Play 服務改為用到才啟動、地理編碼改由裝置回答、apexd 與 ICU 走 AoT） | 🟡 | Mac 啟動器驗證過，裝置檢測與 r51 相同；IPA（iDroid Emu 1.0 build 18）與 `test-checklist-r52.md` 交給使用者實測。地理編碼的 host 端（MapKit）尚未在實機驗證 |
+| Andarium 接受新 release、iOS 實機測試 | 🟡 | 已接受 `idroid-r89`；r19 時，Mac 上 57 項檢查、Simulator 上以 Andarium 為主機跑過檔案、照片匯出、背景切換、外觀、剪貼簿、照片選擇器、相機、分享、Quick Look、定位、AAC、分享進 Android、原生區塊與 r18→r19 升級（Simulator 的 hwui 改用 GL，因為它沒有 Vulkan）；AppStore 組態 IPA 交給使用者側載，清單只列實機項目，定位、通知、震動、AAC、ClearKey 由測試 app 在畫面上判定（`test-checklist-r19.md`） |
+| release `idroid-r51`（合併上游 Andarium 1.1：AoT、手把、觸覺、溫度、無障礙、快照；vsock 埠重新編號） | ✅ | Mac 啟動器、Simulator（含大小寫敏感磁碟上 r49 → r51 升級）、Mac 上的 iDroid Emu 都驗證過；IPA（iDroid Emu 1.0 build 16）與 `test-checklist-r51.md` 交給使用者實測。已知：子母畫面持有期間約 19 fps（r41 為 24–25）；`/data` 在資料夾的 guest 暫不提供快照 |
+| release `idroid-r52`（開機加速第一輪：開機 receiver 與用不到的 daemon、Play 服務改為用到才啟動、地理編碼改由裝置回答、apexd 與 ICU 走 AoT） | ✅ | Mac 啟動器驗證過，裝置檢測與 r51 相同；IPA（iDroid Emu 1.0 build 18）與 `test-checklist-r52.md` 交給使用者實測。地理編碼的 host 端（MapKit）尚未在實機驗證 |
+| release `idroid-r89`（WebView WB1／WB2、相機的鏡頭蓋跟著 host、移除相簿同步、設定拿掉螢幕逾時） | ✅ Simulator／🟡 iOS | 已接受；與 r88 的 A/B（各 6 輪）開機與待機都沒有退步；IPA（iDroid Emu 1.0 build 25）與 `test-checklist-r89.md` 交給使用者實測 |
+| release `idroid-r90`（ADB 金鑰） | 🟡 | 建置中 |
 | microG | ✅ Simulator | microG Services 與 Companion v0.3.18（microG 發布、以 microG 金鑰簽章），build 選項 `PLAY_SERVICES_MICROG`。Companion 原樣放入；Services 以 presigned 匯入（函式庫在 APK 內改為不壓縮並對齊，所有 ABI 都留著：簽章清單少一個檔案 PackageManager 就拒絕，r24 因此沒裝上）。r25：兩個套件都對 `signatures`／`signingInfo` 回報 Google 的憑證，GmsCore 以 arm64 執行、`speed` 預先編譯，設定畫面正常、沒有函式庫載入錯誤 |
 | release 出處記錄本倉庫的版本 | ✅ | `/product/etc/idroid/revision.txt` 記錄本倉庫的 commit（GPL 對應原始碼：Kernarium fork、本倉庫、LineageOS 版本釘選、kernel） |
 | 精簡預裝 app | ✅ | 桌面只剩「檔案」與「設定」；Kernarium 的建置檢查與 target-files 驗證器拒絕移除的套件再出現 |
@@ -176,15 +181,8 @@ Android 沒有所有 app 共用的播放器（ExoPlayer／Media3、MediaPlayer�
 
 ## 近期順序
 
-1. 使用者以 r12 的 IPA 實機測試（清單 `test-checklist-r12.md`），依結果修正。
-2. 1.0 功能，建議順序（先補體驗缺口，再做大工程）：
-   1. Quick Look（Glimpse 移除後開不了圖片）與 `Android/data` 寫入驗證
-   2. 精簡預裝 app、網路狀態對齊 iOS、定位
-   3. Share Extension、通知
-   4. MediaCodec 音訊、ClearKey 驗證、震動
-   5. WebView W1（sideband 也給子母畫面用）→ 子母畫面 → W2～W4 與內建瀏覽器
-   6. microG
-   7. 品牌、release 記錄本倉庫版本
-3. KernelSU。
-4. 自有 kernel（以 UML 版本做回歸基準）。
-5. 1.0 上架。之後 1.1：iphotofs。
+1. 使用者以 IPA 25（r89）與 IPA 26（r90）實機測試，依結果修正。
+2. 1.0 剩下的：影片硬體解碼與子母畫面的實機驗證、`/sdcard` 在「檔案」app 裡的變更觸發重新索引、DeviceChecker 補齊只能實機驗的項目；開機時間與大小往 Twoyi 靠。
+3. 1.0 發佈（側載版）。
+4. 1.0.1：推播、網路 shim。
+5. 1.1：自有 kernel 與 App Store 上架、iphotofs、KeyStore、WebView WB3／WB4。KernelSU 放最後。
